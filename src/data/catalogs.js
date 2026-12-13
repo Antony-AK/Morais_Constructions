@@ -1,0 +1,97 @@
+import { gridImages } from './media';
+
+const photo = (idx, fallback) => gridImages[idx]?.src || fallback;
+
+export const catalogCategories = [
+  'All',
+  'Architectural Monographs',
+  'Construction Specifications',
+  'Material Palettes',
+  'Residential Portfolios',
+];
+
+export const catalogs = [
+  {
+    id: 'cat-monograph-2026',
+    number: '01',
+    title: 'Selected Residential Works - Volume IV',
+    category: 'Architectural Monographs',
+    year: '2026',
+    pages: 64,
+    size: '14.2 MB',
+    hasPdf: true,
+    cover: photo(20, '/images/page-arch.jpg'),
+    summary: 'Complete architectural drawings, solar orientation diagrams, and finished photography across six private residences.',
+    specs: ['A4 Landscape Editorial', 'Measured Plans & Sections', 'Material Callouts'],
+    previewPages: [
+      { title: '01 — Solar Orientation & Massing', image: photo(20, '/images/page-arch.jpg'), note: 'Site geometry, wind corridors, and cantilevered shading studies.' },
+      { title: '02 — Courtyard Typologies', image: photo(21, '/images/c4.jpg'), note: 'Inward-looking urban plots balanced with planted water courts.' },
+      { title: '03 — Thresholds & Glazing', image: photo(22, '/images/g1.jpg'), note: 'Recessed thermally broken aluminium frames and timber louvres.' },
+    ],
+  },
+  {
+    id: 'cat-construction-standards',
+    number: '02',
+    title: 'Structural & Envelope Standards',
+    category: 'Construction Specifications',
+    year: '2026',
+    pages: 48,
+    size: '9.8 MB',
+    hasPdf: true,
+    cover: photo(23, '/images/page-build.jpg'),
+    summary: 'MORAIS site-execution manual covering reinforced concrete tolerances, waterproofing assemblies, and MEP coordination.',
+    specs: ['RCC & Post-Tension Details', 'Monsoon Envelope Assemblies', 'QA/QC Inspection Checklists'],
+    previewPages: [
+      { title: '01 — Foundation & Plinth Detailing', image: photo(23, '/images/page-build.jpg'), note: 'Sulphate-resistant mixes, vapour barriers, and plinth beam tolerances.' },
+      { title: '02 — Board-Formed Concrete Spec', image: photo(24, '/images/c5.jpg'), note: 'Formwork timber grain selection, tie-rod spacing, and curing cycles.' },
+    ],
+  },
+  {
+    id: 'cat-material-library',
+    number: '03',
+    title: 'Tactile Material & Joinery Dossier',
+    category: 'Material Palettes',
+    year: '2025',
+    pages: 52,
+    size: '18.5 MB',
+    hasPdf: true,
+    cover: photo(25, '/images/c2.jpg'),
+    summary: 'Curated stone, timber, lime plaster, and bronze hardware pairings tested for coastal and tropical climates.',
+    specs: ['Honed & Flamed Stone Samples', 'Kiln-Dried Timber Schedules', 'Mineral Lime Plasters'],
+    previewPages: [
+      { title: '01 — Natural Stone & Terrazzo', image: photo(25, '/images/c2.jpg'), note: 'Kota, Basalt, Travertine, and custom poured micro-cement ratios.' },
+      { title: '02 — Bespoke Oak & Teak Millwork', image: photo(26, '/images/about.jpg'), note: 'Shadow-gap joinery, concealed pivots, and oil-wax finishes.' },
+    ],
+  },
+  {
+    id: 'cat-coastal-portfolio',
+    number: '04',
+    title: 'Coastal & Orchard Retreats',
+    category: 'Residential Portfolios',
+    year: '2026',
+    pages: 38,
+    size: '11.4 MB',
+    hasPdf: true,
+    cover: photo(27, '/images/c3.jpg'),
+    summary: 'Low-impact villas and garden pavilions engineered for monsoon resilience, natural cooling, and effortless indoor-outdoor living.',
+    specs: ['Coastal Zoning Compliance', 'Marine-Grade Hardware', 'Landscape Integration'],
+    previewPages: [
+      { title: '01 — Shoreline Villa Study', image: photo(27, '/images/c3.jpg'), note: 'Laterite masonry paired with marine-grade stainless steel shutters.' },
+      { title: '02 — Monolith Pavilion', image: photo(28, '/images/center.jpg'), note: 'Elevated concrete deck preserving mature orchard root systems.' },
+    ],
+  },
+  {
+    id: 'cat-upcoming-2027',
+    number: '05',
+    title: 'Commercial & Cultural Commissions (Upcoming)',
+    category: 'Architectural Monographs',
+    year: '2027',
+    pages: 0,
+    size: '—',
+    hasPdf: false,
+    cover: photo(29, '/images/center2.jpg'),
+    summary: 'Forthcoming monograph documenting studio, gallery, and boutique hospitality commissions currently in site execution.',
+    specs: ['In Production', 'Editable Client Placeholder'],
+    previewPages: [],
+  },
+];

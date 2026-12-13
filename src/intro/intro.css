@@ -1,0 +1,12 @@
+/* Intro colours: change these two lines to restyle (e.g. navy stage + light-blue mark: --li-bg:#243d82; --li-mark:#a5ccf5) */
+:root{--li-bg:#ffffff;--li-mark:#243d82}
+.li-root{position:fixed;inset:0;z-index:9999;overflow:hidden;display:grid;place-items:center}
+.li-bg{position:absolute;inset:0;background:var(--li-bg)}
+.li-mark{position:relative;width:min(52vw,380px);height:auto;overflow:visible}
+html.intro-lock,html.intro-lock body{overflow:hidden}
+/* nav stays hidden until the reveal starts, then fades in */
+body[data-intro="playing"] header,body[data-intro="playing"] nav{opacity:0;visibility:hidden}
+body[data-intro] header,body[data-intro] nav{transition:opacity .5s ease .1s,visibility 0s}
+/* the real navbar logo stays hidden until the flying mark lands on it, then fades in underneath it */
+.brand img{transition:opacity .2s linear}
+body[data-intro="playing"] .brand img,body[data-intro="reveal"] .brand img{opacity:0 !important}
