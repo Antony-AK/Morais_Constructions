@@ -97,7 +97,7 @@ export default function InsideGallery() {
           const thumbs = gsap.utils.toArray('.ig-thumb');
           const nums = gsap.utils.toArray('.ig-count span');
 
-          const bgs = ['#FBFAF7', '#EFE8D9', '#FBFAF7'];
+          const bgs = ['#FFFFFF', '#EAF3FB', '#FFFFFF'];
 
           if (reduce) {
             layers.forEach((layer, i) => {

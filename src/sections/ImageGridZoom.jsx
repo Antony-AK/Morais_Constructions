@@ -1,63 +1,66 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { gsap } from '../lib/gsap';
+import { gsap, ScrollTrigger } from '../lib/gsap';
 import useSplitReveal from '../lib/useSplitReveal';
 import { media, gridImages } from '../data/media';
 
 /* ---------------------------------------------------------------
-   Dense image grid -> zoom into the centre photo
+   Dense image grid -> zoom into the centre photo  (performance build)
 
-   - A tight, edge-to-edge grid of photos (8 x 6 on desktop, 4 x 6 on phones, ~4px gaps).
-   - The centre is ONE big photo spanning 2 x 2 cells (an even grid has no single centre cell).
-   - The section pins; the whole grid zooms until the centre photo fills the screen,
-     then a caption rises in. Scroll back up and it reverses.
-   - While idle (not zoomed), random side cells periodically flip to a different
-     photo via a real 3D rotateY card flip — keeps the grid feeling alive before
-     the user even starts scrolling.
+   Why the old version lagged with the new client photos:
+   - the full-size originals (several MB each) were used in every small cell, so the browser had to decode
+     ~45 huge images and keep them in GPU memory while a pinned section scaled them
+   - the flip swapped in another full-size photo in the middle of the animation (decode hitch)
+   - 43 separate cells had their opacity animated every frame
+   - images were lazy-loaded, so they decoded while you scrolled
 
-   Want a 6 x 6 grid instead? Set DESKTOP = [6, 6]. (6 x 6 cells have the screen's own
-   proportions, so the centre photo fits the screen exactly with no extra crop.)
-   Both numbers must be even.
-
-   Photos: media.gallery = any list of photos (the more the better; it cycles if you have fewer
-   than needed). media.center[0] is the big centre photo (use a large file).
+   What this version does:
+   - side cells use small thumbnails (gridImages[i].thumb, ~640px wide webp); only the centre photo is large
+   - the next flip photo is fetched AND decoded off-screen before the flip starts
+   - flips pause while the section is off-screen or being zoomed
+   - the side cells fade through ONE dim layer instead of 43 opacity tweens
+   - the grid layer is released (will-change off) near the end of the zoom so the big photo re-rasterises crisp
+   - the centre photo is decoded before the pin is measured
 ---------------------------------------------------------------- */
-const DESKTOP = [8, 6];           // [columns, rows] on screens >= 800px wide
-const MOBILE = [4, 6];            // [columns, rows] on phones
-const GAP = 4;                    // px gap + outer padding: keep it tiny for the "no gaps" look
-const SCROLL = '+=190%';          // pinned scroll length. Smaller = quicker
+const DESKTOP = [8, 6];
+const MOBILE = [4, 6];
+const GAP = 4;
+const SCROLL = '+=190%';
 const HERO = gridImages[5] ?? media.center[0];
+const HERO_SRC = HERO.full ?? HERO.src;
+const thumbOf = (g) => g.thumb ?? g.src;
 
-const FLIP_MIN_DELAY = 1700;      // ms — fastest gap between flip cycles
-const FLIP_MAX_DELAY = 2600;      // ms — slowest gap between flip cycles
-const FLIP_MAX_CELLS = 6;         // how many cells can flip at once per cycle
-const FLIP_DURATION = 0.35;       // seconds for each half of the flip
+const FLIP_MIN_DELAY = 1700;
+const FLIP_MAX_DELAY = 2600;
+const FLIP_MAX_CELLS = 4;          // fewer simultaneous flips = smoother
+const FLIP_DURATION = 0.35;
 
 const layoutFor = () => (window.innerWidth < 800 ? MOBILE : DESKTOP);
 
-// photos for every cell except the 2 x 2 centre; cycles with a stride so repeats are never neighbours
 function buildItems(count) {
-  const pool = gridImages
-    .filter((image) => image.src !== HERO.src);
-
+  const pool = gridImages.filter((image) => image.src !== HERO.src);
   if (!pool.length) return [];
-
   if (pool.length >= count) return pool.slice(0, count);
-
-  const stride = [3, 5, 7, 11, 13]
-    .find((s) => pool.length % s !== 0) ?? 1;
-
-  return Array.from(
-    { length: count },
-    (_, i) => pool[(i * stride) % pool.length]
-  );
+  const stride = [3, 5, 7, 11, 13].find((s) => pool.length % s !== 0) ?? 1;
+  return Array.from({ length: count }, (_, i) => pool[(i * stride) % pool.length]);
 }
 
-// scale at which the centre 2 x 2 block exactly covers the stage (works for any screen shape)
 function zoomScale(stage, cols, rows) {
   const W = stage.clientWidth, H = stage.clientHeight;
   const cw = (W - 2 * GAP - (cols - 1) * GAP) / cols, ch = (H - 2 * GAP - (rows - 1) * GAP) / rows;
   const bw = 2 * cw + GAP, bh = 2 * ch + GAP;
-  return Math.max(W / bw, H / bh) * 1.004;           // 0.4% overscan: no hairline gaps at the edges
+  return Math.max(W / bw, H / bh) * 1.004;
+}
+
+/* fetch + decode an image off-screen so swapping it in never blocks the main thread */
+const decoded = new Map();
+function preDecode(src) {
+  if (!decoded.has(src)) {
+    const im = new Image();
+    im.decoding = 'async';
+    im.src = src;
+    decoded.set(src, (im.decode ? im.decode() : Promise.resolve()).catch(() => {}));
+  }
+  return decoded.get(src);
 }
 
 export default function ImageGridZoom() {
@@ -67,19 +70,35 @@ export default function ImageGridZoom() {
   const [[cols, rows], setLayout] = useState(() => (typeof window === 'undefined' ? DESKTOP : layoutFor()));
   useSplitReveal(title, { start: 'top 75%' });
 
-  useEffect(() => {                                    // switch grid shape when crossing the phone breakpoint
-    const on = () => setLayout((cur) => { const n = layoutFor(); return n[0] === cur[0] && n[1] === cur[1] ? cur : n; });
+  const visibleRef = useRef(false);   // section is on screen
+  const zoomRef = useRef(false);      // the zoom has started: leave the grid alone
+
+  useEffect(() => {
+    let t;
+    const on = () => { clearTimeout(t); t = setTimeout(() => setLayout((cur) => { const n = layoutFor(); return n[0] === cur[0] && n[1] === cur[1] ? cur : n; }), 150); };
     window.addEventListener('resize', on);
-    return () => window.removeEventListener('resize', on);
+    return () => { clearTimeout(t); window.removeEventListener('resize', on); };
   }, []);
 
   const items = useMemo(() => buildItems(cols * rows - 4), [cols, rows]);
 
-  // DOM refs to each side-cell <img>, and which image object each one
-  // currently shows — kept outside React state so swapping a photo never
-  // triggers a re-render or disturbs ScrollTrigger's measurements.
   const sideImgRefs = useRef([]);
   const currentImageRef = useRef([]);
+
+  /* warm the cache: centre photo first, then the thumbnails */
+  useEffect(() => {
+    preDecode(HERO_SRC).then(() => ScrollTrigger.refresh());
+    items.forEach((g) => preDecode(thumbOf(g)));
+  }, [items]);
+
+  /* only flip while the section is actually on screen */
+  useEffect(() => {
+    const el = root.current;
+    if (!el || typeof IntersectionObserver === 'undefined') { visibleRef.current = true; return undefined; }
+    const io = new IntersectionObserver(([e]) => { visibleRef.current = e.isIntersecting; }, { threshold: 0.15 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
 
   useLayoutEffect(() => {
     const el = root.current; const stage = () => stageRef.current;
@@ -88,26 +107,37 @@ export default function ImageGridZoom() {
       mm.add('(prefers-reduced-motion: no-preference)', () => {
         const grid = el.querySelector('.gz-grid');
         const heroCell = el.querySelector('.gz-hero');
+        const dim = el.querySelector('.gz-dim');
         const caption = el.querySelector('.gz-caption');
         gsap.set(caption, { autoAlpha: 0, y: 40 });
+        gsap.set(dim, { opacity: 0 });
 
-        // cells arrive from the centre outwards when the section approaches
-        gsap.from('.gz-cell', { opacity: 0, scale: 0.92, duration: 0.9, ease: 'power3.out', stagger: { amount: 0.7, from: 'center', grid: [rows, cols] }, scrollTrigger: { trigger: el, start: 'top 80%', once: true } });
+        // entrance: opacity only on the cells (no scale = no re-layout of 44 tiles), and it plays once
+        gsap.from('.gz-cell', { opacity: 0, duration: 0.8, ease: 'power2.out', stagger: { amount: 0.6, from: 'center', grid: [rows, cols] }, scrollTrigger: { trigger: el, start: 'top 85%', once: true } });
 
+        let released = false;
         const tl = gsap.timeline({
           defaults: { ease: 'none' },
-          scrollTrigger: { trigger: el, start: 'top top', end: SCROLL, pin: true, scrub: 0.6, invalidateOnRefresh: true, anticipatePin: 1 },
+          scrollTrigger: {
+            trigger: el, start: 'top top', end: SCROLL, pin: true, scrub: 0.6, invalidateOnRefresh: true, anticipatePin: 1,
+            onUpdate: (self) => {
+              zoomRef.current = self.progress > 0.02;
+              // near the end let the browser re-rasterise the big photo at its final size (crisp, no blur)
+              const near = self.progress > 0.8;
+              if (near !== released) { released = near; grid.style.willChange = near ? 'auto' : 'transform'; }
+            },
+          },
         });
-        tl.to(grid, { scale: () => zoomScale(stage(), cols, rows), duration: 2.4, ease: 'power2.inOut' }, 0)
+        tl.to(grid, { scale: () => zoomScale(stage(), cols, rows), duration: 2.4, ease: 'power2.inOut', force3D: true }, 0)
           .to(heroCell, { borderRadius: 0, duration: 0.8, ease: 'power1.in' }, 1.6)
-          .to('.gz-side', { opacity: 0, duration: 1.1 }, 1.1)
+          .to(dim, { opacity: 1, duration: 1.1 }, 1.1)               // ONE layer fades over all side cells
           .to(title.current, { opacity: 0, duration: 0.7 }, 0)
           .to(caption, { autoAlpha: 1, y: 0, duration: 0.7, ease: 'power2.out' }, 2.3)
-          .to({}, { duration: 0.6 }, 3.0);                // short hold, then it unpins
-        return () => { tl.scrollTrigger?.kill(); tl.kill(); };
+          .to({}, { duration: 0.6 }, 3.0);
+        return () => { tl.scrollTrigger?.kill(); tl.kill(); zoomRef.current = false; };
       });
 
-      mm.add('(prefers-reduced-motion: reduce)', () => {   // no motion: show the centre photo with its caption, no pin
+      mm.add('(prefers-reduced-motion: reduce)', () => {
         gsap.set('.gz-clip', { autoAlpha: 0 });
         gsap.set(['.gz-hero-static', '.gz-caption'], { autoAlpha: 1, y: 0 });
       });
@@ -116,103 +146,55 @@ export default function ImageGridZoom() {
   }, [cols, rows]);
 
   /* ---------------------------------------------------------------
-     RANDOM FLIP-SWAP
-
-     Every ~2s (randomised between FLIP_MIN_DELAY / FLIP_MAX_DELAY so
-     it doesn't feel metronomic), a small number of random side cells
-     flip to a different photo via a real 3D rotateY turn:
-
-       1. rotate the <img> 0deg -> 90deg (it foreshortens to an edge)
-       2. at the midpoint, swap its src/alt to a new photo
-       3. snap it to -90deg (same visual position, opposite facing)
-       4. rotate -90deg -> 0deg to reveal the new photo
-
-     Steps 3/4 are what stop the swap from ever showing a mirrored
-     "back" of the previous image — the element is edge-on (invisible)
-     exactly when the src changes.
-
-     Skipped entirely under prefers-reduced-motion.
+     RANDOM FLIP-SWAP (decode first, then flip; paused when off-screen or zooming)
   ---------------------------------------------------------------- */
-
   useEffect(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      return undefined;
-    }
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
 
-    // Reset the "currently shown" tracking whenever the grid layout
-    // (and therefore the item list) changes.
     currentImageRef.current = items.slice();
-
     let cancelled = false;
     let timeoutId = null;
 
     const scheduleNext = () => {
       if (cancelled) return;
-      const delay = FLIP_MIN_DELAY + Math.random() * (FLIP_MAX_DELAY - FLIP_MIN_DELAY);
-      timeoutId = setTimeout(runFlipCycle, delay);
+      timeoutId = setTimeout(runFlipCycle, FLIP_MIN_DELAY + Math.random() * (FLIP_MAX_DELAY - FLIP_MIN_DELAY));
+    };
+
+    const flipOne = async (index) => {
+      const img = sideImgRefs.current[index];
+      if (!img) return;
+      const current = currentImageRef.current[index];
+      const candidates = gridImages.filter((c) => c.src !== HERO.src && c.src !== current?.src);
+      if (!candidates.length) return;
+      const next = candidates[Math.floor(Math.random() * candidates.length)];
+
+      await preDecode(thumbOf(next));                       // photo is ready before the card turns
+      if (cancelled || !visibleRef.current || zoomRef.current) return;
+
+      gsap.to(img, {
+        rotateY: 90, duration: FLIP_DURATION, ease: 'power2.in', force3D: true,
+        onComplete: () => {
+          img.src = thumbOf(next);
+          img.alt = next.alt ?? '';
+          currentImageRef.current[index] = next;
+          gsap.set(img, { rotateY: -90 });
+          gsap.to(img, { rotateY: 0, duration: FLIP_DURATION, ease: 'power2.out', force3D: true });
+        },
+      });
     };
 
     const runFlipCycle = () => {
       if (cancelled) return;
-
-      const total = items.length;
-
-      if (total === 0) {
-        scheduleNext();
-        return;
-      }
-
-      const flipCount = Math.min(total, 1 + Math.floor(Math.random() * FLIP_MAX_CELLS));
-      const chosenIndices = new Set();
-
-      while (chosenIndices.size < flipCount) {
-        chosenIndices.add(Math.floor(Math.random() * total));
-      }
-
-      chosenIndices.forEach((index) => {
-        const img = sideImgRefs.current[index];
-        if (!img) return;
-
-        const current = currentImageRef.current[index];
-
-        const candidates = gridImages.filter(
-          (candidate) => candidate.src !== HERO.src && candidate.src !== current?.src
-        );
-
-        if (!candidates.length) return;
-
-        const next = candidates[Math.floor(Math.random() * candidates.length)];
-
-        gsap.to(img, {
-          rotateY: 90,
-          duration: FLIP_DURATION,
-          ease: 'power2.in',
-          onComplete: () => {
-            img.src = next.src;
-            img.alt = next.alt ?? '';
-            currentImageRef.current[index] = next;
-
-            gsap.set(img, { rotateY: -90 });
-
-            gsap.to(img, {
-              rotateY: 0,
-              duration: FLIP_DURATION,
-              ease: 'power2.out',
-            });
-          },
-        });
-      });
-
+      if (!visibleRef.current || zoomRef.current || document.hidden || !items.length) { scheduleNext(); return; }
+      const flipCount = Math.min(items.length, 1 + Math.floor(Math.random() * FLIP_MAX_CELLS));
+      const chosen = new Set();
+      while (chosen.size < flipCount) chosen.add(Math.floor(Math.random() * items.length));
+      chosen.forEach((i) => flipOne(i));
       scheduleNext();
     };
 
-    // Give the entrance animation room to finish before the first flip.
     timeoutId = setTimeout(runFlipCycle, 2200);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timeoutId);
-    };
+    return () => { cancelled = true; clearTimeout(timeoutId); };
   }, [items]);
 
   return (
@@ -221,28 +203,29 @@ export default function ImageGridZoom() {
         <div className="gz-clip absolute inset-0 overflow-hidden">
           <div
             className="gz-grid absolute inset-0 grid will-change-transform"
-            style={{ gridTemplateColumns: `repeat(${cols}, 1fr)`, gridTemplateRows: `repeat(${rows}, 1fr)`, gap: GAP, padding: GAP }}
+            style={{ gridTemplateColumns: `repeat(${cols}, 1fr)`, gridTemplateRows: `repeat(${rows}, 1fr)`, gap: GAP, padding: GAP, backfaceVisibility: 'hidden', transformOrigin: '50% 50%' }}
           >
+            {/* one black layer that fades over every side cell (cheaper than 43 opacity tweens); sits under the centre photo */}
+            <div className="gz-dim pointer-events-none absolute inset-0 z-[5] bg-black" aria-hidden="true" />
+
             {/* the big centre photo: spans the middle 2 x 2 cells */}
             <div className="gz-cell gz-hero relative z-10 overflow-hidden rounded-[6px]" style={{ gridColumn: `${cols / 2} / span 2`, gridRow: `${rows / 2} / span 2` }}>
-              <img src={HERO.src} alt={HERO.alt ?? ''} width="2000" height="1300" className="block h-full w-full object-cover" loading="eager" decoding="async" />
+              <img src={HERO_SRC} alt={HERO.alt ?? ''} width="2000" height="1300" className="block h-full w-full object-cover" loading="eager" decoding="async" fetchPriority="high" />
             </div>
+
             {items.map((g, i) => (
-              <div
-                key={`${g.src}-${i}`}
-                className="gz-cell gz-side overflow-hidden rounded-[6px]"
-                style={{ perspective: 900 }}
-              >
+              <div key={`${g.src}-${i}`} className="gz-cell gz-side overflow-hidden rounded-[6px]" style={{ perspective: 900, contain: 'paint' }}>
                 <img
                   ref={(node) => { sideImgRefs.current[i] = node; }}
-                  src={g.src}
+                  src={thumbOf(g)}
                   alt={g.alt ?? ''}
-                  width="600"
-                  height="800"
+                  width="400"
+                  height="530"
                   className="block h-full w-full object-cover"
                   style={{ backfaceVisibility: 'hidden' }}
-                  loading="lazy"
+                  loading="eager"
                   decoding="async"
+                  draggable="false"
                 />
               </div>
             ))}
@@ -251,8 +234,7 @@ export default function ImageGridZoom() {
           <h2 id="gz-title" ref={title} className="h-md pointer-events-none absolute inset-x-0 bottom-[8vh] z-20 px-6 text-center !text-white">Where drawings<br />become homes</h2>
         </div>
 
-        {/* only used when the visitor prefers reduced motion */}
-        <img src={HERO.src} alt="" className="gz-hero-static invisible absolute inset-0 h-full w-full object-cover" />
+        <img src={HERO_SRC} alt="" className="gz-hero-static invisible absolute inset-0 h-full w-full object-cover" decoding="async" />
 
         <div className="gz-caption pointer-events-none invisible absolute inset-x-0 bottom-[9vh] z-30 px-[3vw] text-white">
           <span className="eyebrow mb-3 block !text-white/80">Featured residence</span>

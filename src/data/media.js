@@ -47,19 +47,24 @@ import imge14 from '../assests/arch_designs/14.jpeg';
 import imge15 from '../assests/arch_designs/15.jpeg';
 
 
-export const gridImages = [
-  img1, img2, img3, img4, img5,
-  img6, img7, img8, img9, img10,
-  img11, img12, img13, img14, img15,
-  img16, img17, img18, img20,
-  img21, img22, img23, img24, img25,
-  img26, img27, img28, img29, img30,
-].map((src, index) => ({
-  src,
+const OPT = import.meta.glob('../assests/arch_designs/_opt/*.webp', { eager: true, query: '?url', import: 'default' });
+const opt = (id, size) => OPT[`../assests/arch_designs/_opt/${id}-${size}.webp`];
+
+const ARCH = [
+  [1, imge1], [2, imge2], [3, imge3], [4, imge4], [5, imge5],
+  [6, imge6], [7, imge7], [8, imge8], [9, imge9], [10, imge10],
+  [16, imge11], [12, imge12], [13, imge13], [14, imge14], [15, imge15],
+  [17, img17], [18, img18], [20, img20], [21, img21], [22, img22],
+  [23, img23], [24, img24], [25, img25], [26, img26], [27, img27],
+  [28, img28], [29, img29], [30, img30]
+];
+
+export const gridImages = ARCH.map(([id, original], index) => ({
+  src: opt(id, 1600) ?? original,       // normal use
+  thumb: opt(id, 640) ?? original,      // small grid cells
+  full: opt(id, 2400) ?? original,      // the big centre photo
   alt: `MORAIS architectural project ${index + 1}`,
 }));
-
-console.log('MORAIS images loaded:', gridImages.length);
 
 
 const i = (n) => `/images/${n}.jpg`;
