@@ -51,10 +51,11 @@ export function approachPath(x, z, targetZ) {
 export const EXTERIOR = {
   doorZ: FACE,
   standZ: 20.4,
-  // opening three-quarter views
+  // opening three-quarter views (a little closer on phones so the signage is readable)
+  // starts at the far end of the road (BOUNDS.zMax is 44) so the whole facade, wings and trees fit in view
   start: (portrait) => (portrait
-    ? { x: 0, z: 43, aim: [0, 16.6], pitch: 0.06 }
-    : { x: 0, z: 36, aim: [0, 16.6], pitch: 0.06 }),
+    ? { x: 0, z: 43.6, aim: [0, 16.6], pitch: 0.08 }
+    : { x: 0, z: 43.6, aim: [0, 16.6], pitch: 0.07 }),
 };
 
 // Flat canvas lettering, letter-spaced and fitted to the canvas width.
@@ -210,23 +211,30 @@ export function buildExterior({ mat, tiledBox, mobile }) {
   stone(-5, 5, 3.7, 5.9, FACE + 0.14, FACE + 0.4, mat.travertine);
   block(-4.9, 4.9, 3.66, 3.7, FACE + 0.2, FACE + 0.34, own.warm);
 
-  /* ---- raised lettering: stacked layers give the letters depth ---- */
+  /* ---- lettering ----
+     Drawn as ONE crisp blended plane (plus a soft shadow plane) on a large canvas texture.
+     The old version stacked 6 alpha-cut planes on a tiny texture: on phones the thin strokes
+     were chopped by the cut-off and by mip-mapping, so the small text looked broken. */
   const lettering = (lines, w, h, x, y, z, color) => {
     const geometry = keep(new THREE.PlaneGeometry(w, h));
-    const px = mobile ? 128 : 256;
-    const size = [Math.min(2048, Math.round(w * px)), Math.round(h * px)];
-    const side = keep(letteringTexture(lines, '#101c3d', ...size));
+    // ~600 texels per metre, as large as phones can safely hold
+    const scale = Math.min((mobile ? 3072 : 4096) / w, 600);
+    const size = [Math.round(w * scale), Math.round(h * scale)];
     const face = keep(letteringTexture(lines, color, ...size));
-    for (let i = 0; i <= 5; i++) {
-      const front = i === 5;
-      const m = basic('#ffffff', { map: front ? face : side, transparent: true, alphaTest: 0.35 });
+    // the shadow reuses the same texture, just darkened by the material colour (half the GPU memory)
+    [['#4a4a58', 0.02, -0.02, 0, 0.3, 4], ['#ffffff', 0, 0, 0.01, 1, 5]].forEach(([tint, dx, dy, dz, opacity, order]) => {
+      const m = basic(tint, {
+        map: face, transparent: true, opacity, depthWrite: false,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      });
       const mesh = new THREE.Mesh(geometry, m);
-      mesh.position.set(x, y, z + i * 0.012);
+      mesh.position.set(x + dx, y + dy, z + dz);
+      mesh.renderOrder = order;
       add(mesh);
-    }
+    });
   };
   lettering([['MORAIS', 700, 0.28]], 7.4, 1.25, 0, 5.02, FACE + 0.41, '#243E80');
-  lettering([['ARCHITECTURE & CONSTRUCTION', 600, 0.22]], 7.4, 0.36, 0, 4.14, FACE + 0.41, '#243E80');
+  lettering([['ARCHITECTURE & CONSTRUCTION', 600, 0.2]], 9.2, 0.46, 0, 4.1, FACE + 0.41, '#243E80');
   block(-3.4, 3.4, 4.4, 4.43, FACE + 0.4, FACE + 0.43, basic('#96C8EE'));
   if (LOGO_URL) {
     new THREE.TextureLoader().load(LOGO_URL, (texture) => {
@@ -254,10 +262,10 @@ export function buildExterior({ mat, tiledBox, mobile }) {
   stone(5.9, 19, 0, 6.4, 15.7, 16.4, mat.travertine);
   stone(5.9, 19.3, 6.4, 6.75, 15.7, 16.9, mat.concrete);
   lettering(
-    [['AN EXHIBITION OF SPACES,', 600, 0.14], ['IDEAS & CRAFTSMANSHIP.', 600, 0.14]],
-    5.4, 0.8, 9.4, 3.05, 16.41, '#243E80',
+    [['AN EXHIBITION OF SPACES,', 700, 0.12], ['IDEAS & CRAFTSMANSHIP.', 700, 0.12]],
+    6.4, 1.3, 9.4, 3.1, 16.41, '#243E80',
   );
-  block(6.8, 12, 2.45, 2.48, 16.4, 16.43, basic('#96C8EE'));
+  block(6.2, 12.6, 2.4, 2.43, 16.4, 16.43, basic('#96C8EE'));
   block(12.9, 18.6, 0.4, 5.9, 16.4, 16.43, own.warmSoft);
   const fins = [];
   for (let x = 12.9; x <= 18.65; x += 0.52) fins.push([x, 3.2, 16.8, 0.13, 6.4, 0.75]);

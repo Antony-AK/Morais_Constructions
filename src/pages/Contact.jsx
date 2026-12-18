@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { gsap, ScrollTrigger, reducedMotion } from '../lib/gsap';
-import { site } from '../data/site';
+import { useSiteData } from '../context/SiteDataContext';
+import { api, getApiError } from '../lib/api';
 
 const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const services = ['Architecture', 'Construction', 'Architecture + Construction', 'Painting', 'Plumbing', 'Remodeling', 'Demolishing', 'Not sure yet'];
@@ -90,11 +91,14 @@ function Chips({ id, label, options, value, onChange, error }) {
 const timeInIndia = () => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' }).format(new Date());
 
 export default function Contact() {
-  useEffect(() => { document.title = 'Contact — Morais Constructions'; }, []);
+  const { settings: site } = useSiteData();
+  useEffect(() => { document.title = 'Contact - Morais Constructions'; }, []);
 
   const root = useRef(null), spot = useRef(null), doneRef = useRef(null), barRef = useRef(null);
   const [v, setV] = useState(EMPTY);
   const [errors, setErrors] = useState({});
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
   const [sent, setSent] = useState(false);
   const [copied, setCopied] = useState(false);
   const [time, setTime] = useState(timeInIndia);
@@ -105,13 +109,23 @@ export default function Contact() {
     if (errors[k]) setErrors((p) => ({ ...p, [k]: validate(n)[k] }));
   };
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
+    setSubmitError('');
     const errs = validate(v);
     setErrors(errs);
     const first = Object.keys(errs)[0];
     if (first) { document.getElementById(first)?.focus(); return; }
-    setSent(true);
+
+    setSubmitting(true);
+    try {
+      await api.post('/api/public/enquiries', { ...v, sourcePage: '/contact' });
+      setSent(true);
+    } catch (err) {
+      setSubmitError(getApiError(err, 'Could not send your enquiry. Please try again.'));
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const copyEmail = async () => {
@@ -221,7 +235,7 @@ export default function Contact() {
         </h1>
         <div className="mt-12 grid gap-6 border-t border-current/25 pt-6 lg:grid-cols-12">
           <p className="ct-hero-fade max-w-md text-base leading-relaxed opacity-80 lg:col-span-5">
-            Tell us about the plot, the plan or the idea. This is a demo form: nothing is sent or stored.
+            Tell us about the plot, the plan or the idea. Our studio team will review your brief and reply with clear next steps.
           </p>
           <p className="ct-hero-fade flex items-center gap-3 text-sm lg:col-span-4 lg:col-start-9">
             <span className="ct-pulse" aria-hidden="true" />
@@ -247,7 +261,7 @@ export default function Contact() {
                   <Ln><span className="ct-outline">{firstName}.</span></Ln>
                 </h2>
                 <p className="ct-done-fade mt-6 max-w-md text-base leading-relaxed opacity-80">
-                  Your enquiry looks complete. Because this is a frontend demo, it hasn’t been sent anywhere.
+                  Your enquiry has been received by our studio. Rajesh Morais and our architecture team will be in touch shortly.
                 </p>
                 <button type="button" className="ct-done-fade rollhost mt-8 inline-flex items-center gap-4 rounded-full border border-current px-6 py-3 text-xs font-medium" onClick={() => { setSent(false); setV(EMPTY); setErrors({}); }}>
                   <Roll>Send another</Roll><span aria-hidden="true">→</span>
@@ -295,9 +309,12 @@ export default function Contact() {
                 </div>
 
                 <div className="ct-seg mt-14">
-                  <button type="submit" className="ct-send relative flex w-full items-center justify-between overflow-hidden rounded-full border border-current px-8 py-6 text-left font-sans transition-colors duration-500 sm:px-10">
+                  {submitError && (
+                    <p role="alert" className="mb-4 font-sans text-sm text-[var(--err)]">{submitError}</p>
+                  )}
+                  <button type="submit" disabled={submitting} className="ct-send relative flex w-full items-center justify-between overflow-hidden rounded-full border border-current px-8 py-6 text-left font-sans transition-colors duration-500 disabled:opacity-60 sm:px-10">
                     <span className="ct-fill" />
-                    <span className="relative text-lg font-medium"><Roll>Send enquiry</Roll></span>
+                    <span className="relative text-lg font-medium"><Roll>{submitting ? 'Sending...' : 'Send enquiry'}</Roll></span>
                     <span className="relative text-3xl" aria-hidden="true">↗</span>
                   </button>
                 </div>

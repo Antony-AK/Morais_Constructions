@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Flip, gsap, ScrollTrigger, reducedMotion } from '../lib/gsap';
 import { Cta } from './parts';
-import { catalogCategories, catalogs } from '../data/catalogs';
+import { api } from '../lib/api';
 
 /* ---------- placeholder PDF (swap for real files in public/catalogs/) ---------- */
 function generateCatalogPdfBlob(cat) {
@@ -87,6 +87,10 @@ export default function Catalog() {
   const barRef = useRef(null), pillRef = useRef(null), modalRef = useRef(null), panelRef = useRef(null), spreadRef = useRef(null);
   const flipRef = useRef(null), ctxRef = useRef(null), seen = useRef(new WeakSet()), zRef = useRef(2);
 
+  const [catalogs, setCatalogs] = useState([]);
+  const [catalogCategories, setCatalogCategories] = useState(['All']);
+  const [loading, setLoading] = useState(true);
+
   const [category, setCategory] = useState('All');
   const [view, setView] = useState('index');
   const [onlyAvailable, setOnlyAvailable] = useState(false);
@@ -94,9 +98,24 @@ export default function Catalog() {
   const [activeCatalog, setActiveCatalog] = useState(null);
   const [spreadIdx, setSpreadIdx] = useState(0);
 
-  const items = useMemo(() => catalogs.filter((c) => (category === 'All' || c.category === category) && (!onlyAvailable || c.hasPdf)), [category, onlyAvailable]);
+  useEffect(() => {
+    let active = true;
+    api
+      .get('/api/public/catalogues')
+      .then((res) => {
+        if (!active) return;
+        setCatalogs(res.data.catalogs || []);
+        setCatalogCategories(res.data.categories || ['All']);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
+
+  const items = useMemo(() => catalogs.filter((c) => (category === 'All' || c.category === category) && (!onlyAvailable || c.hasPdf)), [catalogs, category, onlyAvailable]);
   const current = items.find((c) => c.id === activeId) || items[0];
-  const toneOf = (cat) => TONES[(catalogs.findIndex((c) => c.id === cat.id) % (TONES.length - 1)) + 1];
+  const toneOf = (cat) => TONES[(Math.max(0, catalogs.findIndex((c) => c.id === cat.id)) % (TONES.length - 1)) + 1];
   const pdfCount = catalogs.filter((c) => c.hasPdf).length;
 
   const capture = () => {
@@ -257,6 +276,19 @@ export default function Catalog() {
 
   const handlePdf = (cat, download = false) => {
     if (!cat.hasPdf) return;
+    if (cat.pdfUrl) {
+      if (download) {
+        const a = document.createElement('a');
+        a.href = cat.pdfUrl;
+        a.download = `${cat.id}.pdf`;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.click();
+      } else {
+        window.open(cat.pdfUrl, '_blank', 'noopener,noreferrer');
+      }
+      return;
+    }
     const url = URL.createObjectURL(generateCatalogPdfBlob(cat));
     if (download) {
       const a = document.createElement('a');

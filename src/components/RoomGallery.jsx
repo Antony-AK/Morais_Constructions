@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { gsap, reducedMotion } from '../lib/gsap';
 import { EXTERIOR, approachPath, buildExterior, exteriorBlocked } from '../data/buildexterior';
 
@@ -281,8 +282,33 @@ function tiledBox(w, h, d) {
   return geo;
 }
 
+// Collects static pieces per material and merges them into ONE mesh per material.
+// (Hundreds of separate meshes = hundreds of draw calls = the CPU stalls you feel on a phone.)
+function batcher() {
+  const byMat = new Map();
+  return {
+    add(geometry, material) {
+      if (!byMat.has(material)) byMat.set(material, []);
+      byMat.get(material).push(geometry);
+    },
+    flush(parent) {
+      const out = [];
+      byMat.forEach((geos, material) => {
+        const merged = mergeGeometries(geos, false);
+        geos.forEach((g) => g.dispose());
+        if (!merged) return;
+        const mesh = new THREE.Mesh(merged, material);
+        parent.add(mesh);
+        out.push(mesh);
+      });
+      byMat.clear();
+      return out;
+    },
+  };
+}
+
 function buildMuseum(scene, mobile) {
-  const size = mobile ? 256 : 512;
+  const size = 512; // mipmapped, so it stays sharp and cheap on phones too
   const std = (color, kind, roughness, metalness = 0) =>
     new THREE.MeshStandardMaterial({ map: surfaceTexture(color, kind, size), roughness, metalness });
   const flat = (color, extra) => new THREE.MeshStandardMaterial({ color, roughness: 0.7, ...extra });
@@ -303,11 +329,11 @@ function buildMuseum(scene, mobile) {
     lamp: glow('#fff1d6'),
   };
   const walls = [];
+  const batch = batcher();
   const box = (w, h, d, x, y, z, m) => {
-    const mesh = new THREE.Mesh(tiledBox(w, h, d), m);
-    mesh.position.set(x, y, z);
-    scene.add(mesh);
-    return mesh;
+    const geometry = tiledBox(w, h, d);
+    geometry.translate(x, y, z);
+    batch.add(geometry, m);
   };
   const roomHeight = (x, z) => {
     const r = ROOMS.find((q) => x > XS[q.col] && x < XS[q.col + 1] && z > ZS[q.row] && z < ZS[q.row + 1]);
@@ -327,8 +353,7 @@ function buildMuseum(scene, mobile) {
     );
     const seg = (a, b, y0, y1, m, t = WALL_T) => {
       const len = b - a, c = (a + b) / 2;
-      const mesh = box(isX ? t : len, y1 - y0, isX ? len : t, isX ? e.at : c, (y0 + y1) / 2, isX ? c : e.at, m);
-      walls.push(mesh);
+      box(isX ? t : len, y1 - y0, isX ? len : t, isX ? e.at : c, (y0 + y1) / 2, isX ? c : e.at, m);
     };
     const material = Math.abs(e.at) === 6.5 ? mat.concrete : mat.travertine;
     if (e.glass) {
@@ -459,13 +484,19 @@ function buildMuseum(scene, mobile) {
     scene.add(g);
   });
 
+  // one merged mesh per material; the solid ones also block taps (so you can't tap through walls)
+  batch.flush(scene).forEach((mesh) => { if (!mesh.material.transparent) walls.push(mesh); });
+
   return { walls, mat, locks };
 }
 
 function buildExhibits(scene, items, mat) {
   const exhibits = [];
   const hitList = [];
-  const highlightMat = new THREE.MeshBasicMaterial({ color: '#96C8EE', toneMapped: false });
+  const batch = batcher(); // frames' backs and spot lamps never change, so they are merged
+  const highlightMat = new THREE.MeshBasicMaterial({
+    color: '#96C8EE', toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+  });
   const plane = (w, h, m, z, parent, x = 0) => {
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m);
     mesh.position.set(x, 0, z);
@@ -480,15 +511,22 @@ function buildExhibits(scene, items, mat) {
     const group = new THREE.Group();
     group.position.set(t.x, y, t.z);
     group.rotation.y = t.ry;
+    group.updateMatrix();
+    const bake = (geometry, material, x, yy, z) => {
+      geometry.translate(x, yy, z);
+      geometry.applyMatrix4(group.matrix);
+      batch.add(geometry, material);
+    };
 
     const highlight = plane(w + 0.42, h + 0.42, highlightMat, 0.004, group);
     highlight.visible = false;
     const border = style === 'mat' ? 0.22 : style === 'hero' ? 0.06 : 0.1;
-    const back = new THREE.Mesh(new THREE.BoxGeometry(w + border * 2, h + border * 2, 0.08), style === 'mat' ? mat.white : mat.dark);
-    back.position.z = 0.045;
-    if (style !== 'triptych') group.add(back);
+    if (style !== 'triptych') bake(new THREE.BoxGeometry(w + border * 2, h + border * 2, 0.08), style === 'mat' ? mat.white : mat.dark, 0, 0, 0.045);
 
-    const imgMat = new THREE.MeshBasicMaterial({ color: '#8d877c', toneMapped: false });
+    // the photo sits a hair in front of its backing; the polygon offset keeps it from shimmering against it
+    const imgMat = new THREE.MeshBasicMaterial({
+      color: '#8d877c', toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+    });
     const parts = style === 'triptych' ? 3 : 1;
     const gap = 0.14;
     const pw = (w - gap * (parts - 1)) / parts;
@@ -499,12 +537,11 @@ function buildExhibits(scene, items, mat) {
       panels.push(panel);
       hitList.push(panel);
     }
-    const spot = new THREE.Mesh(new THREE.BoxGeometry(Math.min(w, 2.4), 0.05, 0.1), mat.lamp);
-    spot.position.set(0, h / 2 + 0.42, 0.18);
-    group.add(spot);
+    bake(new THREE.BoxGeometry(Math.min(w, 2.4), 0.05, 0.1), mat.lamp, 0, h / 2 + 0.42, 0.18);
     scene.add(group);
     exhibits.push({ project, t, w, h, y, highlight, imgMat, panels, gap, loading: false });
   });
+  batch.flush(scene);
   return { exhibits, hitList };
 }
 
@@ -579,13 +616,15 @@ export default function RoomGallery({ items }) {
 
     let renderer;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: !mobile, powerPreference: 'high-performance' });
+      // MSAA stays ON for phones too: it is cheap on mobile GPUs and removes the jagged, crawling edges
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     } catch (err) {
       console.error('RoomGallery: WebGL unavailable', err);
       setFailed(true);
       return undefined;
     }
-    let dpr = Math.min(window.devicePixelRatio || 1, mobile ? 1.25 : 1.75);
+    // start sharp; the adaptive loop below only ever steps it down if the device struggles
+    let dpr = Math.min(window.devicePixelRatio || 1, 1.75);
     renderer.setPixelRatio(dpr);
     renderer.setClearColor('#dfe9f1');
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -604,7 +643,8 @@ export default function RoomGallery({ items }) {
     sun.position.set(-9, 14, 6);
     scene.add(sun);
 
-    const camera = new THREE.PerspectiveCamera(58, 1, 0.1, 70);
+    // near 0.3 (was 0.1): depth precision is spent where you look, which stops surfaces fizzing against each other
+    const camera = new THREE.PerspectiveCamera(58, 1, 0.3, 80);
     camera.rotation.order = 'YXZ';
 
     // two environments, one renderer: the museum stays hidden until the doors open
@@ -625,8 +665,8 @@ export default function RoomGallery({ items }) {
 
     const markerGeo = new THREE.RingGeometry(0.28, 0.42, 32);
     const discGeo = new THREE.CircleGeometry(0.42, 32);
-    const markerMat = new THREE.MeshBasicMaterial({ color: '#243E80' });
-    const discMat = new THREE.MeshBasicMaterial({ color: '#96C8EE', transparent: true, opacity: 0.35 });
+    const markerMat = new THREE.MeshBasicMaterial({ color: '#243E80', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const discMat = new THREE.MeshBasicMaterial({ color: '#96C8EE', transparent: true, opacity: 0.35, depthWrite: false });
     const markers = ROOMS.map((r, i) => {
       const disc = new THREE.Mesh(discGeo, discMat);
       disc.rotation.x = -Math.PI / 2;
@@ -638,7 +678,7 @@ export default function RoomGallery({ items }) {
       interior.add(disc);
       return disc;
     });
-    const targets = [...hitList, ...markers, ...locks, ...walls.filter((w) => !w.material.transparent)];
+    const targets = [...hitList, ...markers, ...locks, ...walls];
 
     const [sx, sz] = ROOMS[0].pos;
     const [ax, az] = aimFor(0, mount.clientWidth < mount.clientHeight);
@@ -650,6 +690,12 @@ export default function RoomGallery({ items }) {
     let tween = null;
     let highlighted = null;
     let currentStop = 0;
+
+    // Nothing is drawn while nothing changes (idle = cool phone, no thermal throttling).
+    // wake() asks for a few more frames after anything that changes the picture.
+    let dirty = 4;
+    const wake = () => { dirty = 4; };
+    const lastView = { x: NaN, z: NaN, yaw: NaN, pitch: NaN };
 
     const stopTween = () => { tween?.kill(); tween = null; };
 
@@ -715,6 +761,7 @@ export default function RoomGallery({ items }) {
       if (highlighted) highlighted.highlight.visible = false;
       highlighted = null;
       setSelected(null);
+      wake();
     };
 
     const goStop = (i) => {
@@ -786,11 +833,13 @@ export default function RoomGallery({ items }) {
       currentStop = 0;
       setStop(0);
       setPhase('inside');
+      wake();
     };
 
     const revealMuseum = () => {
       interior.visible = true;
       exterior.cover.visible = false;
+      wake();
     };
 
     const enter = () => {
@@ -907,6 +956,7 @@ export default function RoomGallery({ items }) {
       camera.fov = w < h ? 76 : 58;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h, false);
+      wake();
     };
     resize();
     const observer = new ResizeObserver(resize);
@@ -924,8 +974,9 @@ export default function RoomGallery({ items }) {
         loader.load(ex.project.img.src, (tex) => {
           if (destroyed) { tex.dispose(); return; }
           tex.colorSpace = THREE.SRGBColorSpace;
-          tex.anisotropy = mobile ? 2 : 8;
+          tex.anisotropy = mobile ? 4 : 8;
           applyPhoto(ex, tex);
+          wake();
         }, undefined, () => console.warn('RoomGallery: image failed', ex.project.img.src));
       });
     };
@@ -960,10 +1011,16 @@ export default function RoomGallery({ items }) {
       loadClock += dt;
       if (loadClock > 0.5) { loadClock = 0; loadNearby(); }
 
-      // adaptive quality: lower resolution if frames stay slow
+      // idle: same picture as last frame, so don't redraw it
+      const moved = view.x !== lastView.x || view.z !== lastView.z || view.yaw !== lastView.yaw || view.pitch !== lastView.pitch;
+      if (!moved && !tween && dirty <= 0 && mode !== 'entering') { frame = requestAnimationFrame(loop); return; }
+      if (moved) { lastView.x = view.x; lastView.z = view.z; lastView.yaw = view.yaw; lastView.pitch = view.pitch; }
+      if (dirty > 0) dirty--;
+
+      // adaptive quality: lower resolution if frames stay slow (only counts frames we actually drew)
       slow += raw; count++;
       if (count === 90) {
-        if (slow / count > 0.028 && dpr > 0.8) { dpr = Math.max(0.8, dpr - 0.25); renderer.setPixelRatio(dpr); resize(); }
+        if (slow / count > 0.028 && dpr > 1) { dpr = Math.max(1, dpr - 0.25); renderer.setPixelRatio(dpr); resize(); }
         slow = 0; count = 0;
       }
       renderer.render(scene, camera);
@@ -971,7 +1028,7 @@ export default function RoomGallery({ items }) {
     };
     const onVisibility = () => {
       cancelAnimationFrame(frame);
-      if (!document.hidden) { last = performance.now(); frame = requestAnimationFrame(loop); }
+      if (!document.hidden) { last = performance.now(); wake(); frame = requestAnimationFrame(loop); }
     };
     document.addEventListener('visibilitychange', onVisibility);
     camera.position.set(view.x, EYE, view.z);

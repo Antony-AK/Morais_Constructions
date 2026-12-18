@@ -1,39 +1,11 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { gsap, ScrollTrigger, reducedMotion } from '../lib/gsap';
 import MagneticButton from '../components/MagneticButton';
 import { Cta } from './parts';
-import { gridImages } from '../data/media';
+import { api } from '../lib/api';
 
-const photo = (idx, fallback) => gridImages[idx]?.src || fallback;
 const SMOOTH_SCROLL = true;
-
-const serviceBlocks = [
-  {
-    num: '01',
-    name: 'Painting',
-    summary: 'Choosing Morais Constructions means partnering with a company committed to quality, reliability, and customer satisfaction. With over two decades of experience since our establishment in 1998.',
-    image: photo(2, '/images/p2.jpg'),
-  },
-  {
-    num: '02',
-    name: 'Plumbing',
-    summary: 'Choosing Morais Constructions means partnering with a company committed to quality, reliability, and customer satisfaction. With over two decades of experience since our establishment in 1998.',
-    image: photo(5, '/images/p4.jpg'),
-  },
-  {
-    num: '03',
-    name: 'Remodeling',
-    summary: 'Choosing Morais Constructions means partnering with a company committed to quality, reliability, and customer satisfaction. With over two decades of experience since our establishment in 1998.',
-    image: photo(8, '/images/c5.jpg'),
-  },
-  {
-    num: '04',
-    name: 'Demolishing',
-    summary: 'Choosing Morais Constructions means partnering with a company committed to quality, reliability, and customer satisfaction. With over two decades of experience since our establishment in 1998.',
-    image: photo(11, '/images/center.jpg'),
-  },
-];
 
 const phases = [
   { step: '01', title: 'Listen & Study', text: 'Site survey, soil testing, solar mapping, and lifestyle brief.' },
@@ -87,9 +59,25 @@ const Ln = ({ children }) => <span className="sv-ln"><span>{children}</span></sp
 export default function Services() {
   useEffect(() => { document.title = 'Services — Morais Constructions'; }, []);
 
+  const [serviceBlocks, setServiceBlocks] = useState([]);
+  const [loading, setLoading] = useState(true);
   const root = useRef(null), tickRef = useRef(null), counterRef = useRef(null);
 
+  useEffect(() => {
+    let active = true;
+    api
+      .get('/api/public/services')
+      .then((res) => {
+        if (active) setServiceBlocks(res.data.services || []);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
+
   useLayoutEffect(() => {
+    if (loading || !serviceBlocks.length) return undefined;
     const rm = reducedMotion();
     const mm = gsap.matchMedia();
     const n = serviceBlocks.length;
@@ -194,7 +182,7 @@ export default function Services() {
       mm.revert();
       ctx.revert();
     };
-  }, []);
+  }, [loading, serviceBlocks.length]);
 
   /* ---------- smooth wheel scrolling + glide to quick-jump links ---------- */
   useEffect(() => {
@@ -229,6 +217,14 @@ export default function Services() {
   }, []);
 
   const words = serviceBlocks.map((s) => s.name);
+
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-white text-sm text-[#101436]">
+        Loading services...
+      </div>
+    );
+  }
 
   return (
     <div ref={root} className="sv overflow-x-clip">

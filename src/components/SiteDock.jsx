@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { gsap, ScrollTrigger, reducedMotion } from '../lib/gsap';
 import { getLenis } from '../lib/smooth';
-import { navLinks } from '../data/site';
+import { useSiteData } from '../context/SiteDataContext';
 
 const COLS = 5;
 
@@ -59,6 +59,8 @@ const STYLES = `
 `;
 
 const SiteDock = () => {
+  const { settings } = useSiteData();
+  const navLinks = settings.navLinks || [];
   const navigate = useNavigate();
   const { pathname } = useLocation();
 

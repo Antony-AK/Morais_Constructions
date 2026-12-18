@@ -209,6 +209,17 @@
   will-change: transform;
 }
 
+
+.hero-img video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  will-change: transform;
+}
+
+
 /* reduced motion: final state only */
 .dv.dv-reduced .dv-dark { display: none; }
 .dv.dv-reduced .dv-frame { grid-column: 1; }

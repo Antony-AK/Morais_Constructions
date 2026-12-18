@@ -10,8 +10,10 @@
     "art": "node scripts/generate-art.mjs"
   },
   "dependencies": {
+    "axios": "^1.22.0",
     "gsap": "^3.15.1",
     "lenis": "^1.1.18",
+    "lucide-react": "^1.92.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.28.0",

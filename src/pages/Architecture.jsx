@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { gsap, ScrollTrigger, reducedMotion } from '../lib/gsap';
 import { Cta } from './parts';
 import { media } from '../data/media';
-import { projects } from '../data/projects';
+import { api } from '../lib/api';
 
 const SMOOTH_SCROLL = true;
 const AUTOPLAY = 6; // seconds each service stays open
@@ -76,7 +76,13 @@ export default function Architecture() {
   const root = useRef(null), panRefs = useRef([]), barRefs = useRef([]), progTween = useRef(null), hoverPause = useRef(false);
   const [active, setActive] = useState(0);
 
-  const work = projects.filter((p) => p.scope?.includes('Architecture')).slice(0, 2);
+  const [projects, setProjects] = useState([]);
+  useEffect(() => {
+    api.get('/api/public/projects').then((res) => setProjects(res.data.projects || [])).catch(() => {});
+  }, []);
+
+  const archProjects = projects.filter((p) => p.scope?.includes('Architecture'));
+  const work = (archProjects.length ? archProjects : projects).slice(0, 2);
   const inlineA = media.pageArch?.src;
   const inlineB = media.pageBuild?.src || work[0]?.img?.src;
 

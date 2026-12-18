@@ -1,46 +1,149 @@
-# ORIEL — architects & builders (premium scroll-story website)
+# MORAIS Architecture & Construction — Full-Stack Website & Admin CMS
 
-React + Vite + GSAP (ScrollTrigger, SplitText) + Lenis + Three.js + React Router. Plain CSS, no Tailwind.
-Brand name, images and the 3D model are placeholders: swap them in three files (below).
+Complete full-stack application for **MORAIS Architecture & Construction**:
+- **Frontend** (root folder): React + Vite + Tailwind CSS + GSAP + Three.js + Admin CMS (`/admin`)
+- **Backend** (`server/` folder): Node.js + Express.js + MongoDB Atlas (Mongoose) + Cloudinary + JWT Auth
 
-## Run
-```bash
-npm install
-npm run dev            # http://localhost:5173
-npm run build && npm run preview
+---
+
+## Folder Structure
+
+```text
+oriel/
+├── src/                  # React frontend + /admin CMS dashboard
+├── public/               # Static assets
+├── server/               # Express.js backend API
+│   ├── src/
+│   │   ├── config/       # Env, MongoDB, Cloudinary setup
+│   │   ├── models/       # Mongoose schemas
+│   │   ├── controllers/  # API business logic
+│   │   ├── routes/       # Public, Auth, and Admin routes
+│   │   ├── middleware/   # JWT auth, upload, validation, errors
+│   │   ├── services/     # Media upload/delete & activity logs
+│   │   └── scripts/      # Idempotent database seed script
+│   └── .env.example
+├── .env.example          # Frontend env example
+└── README.md
 ```
-`vercel.json` and `public/_redirects` handle refresh-on-route when hosting.
 
-## Replace with the client's content
-1. **Brand, contact, socials** -> `src/data/site.js` (rename ORIEL here, then search the repo for "ORIEL" in page titles).
-2. **Photos** -> put files in `public/images/` and edit paths in `src/data/media.js` (and `projects.js`). The shipped images are generated placeholders (`npm run art` regenerates them). Update alt text to match.
-3. **3D model** -> export the client's home as `.glb` to `public/models/house.glb` and set `modelUrl = '/models/house.glb'` in `src/data/media.js`.
-   Name meshes/objects so the explorer can isolate each layer: `foundation`, `wall`/`column`/`beam`, `floor`/`slab`, `roof`, `stair`, `window`/`door`/`glass`, `frame`.
-   Unnamed meshes go to "walls". Keep it under ~5 MB (Draco/meshopt compression, merged materials). If loading fails it falls back to the built-in procedural house.
-4. **Copy** -> section text lives in the section components in `src/sections` and pages in `src/pages`.
+---
 
-## Where each effect lives
-| Effect | File |
-|---|---|
-| Hero line-mask headline, slow zoom, fog/mist | `sections/Hero.jsx` |
-| Scattered collage -> expanding centre card -> shrink to About card + word reveal | `sections/CollageAbout.jsx` |
-| Pinned 3D structure explorer (7 steps, drag to rotate, progress, dots) | `sections/Explorer.jsx`, `lib/ExplorerScene.js`, `lib/house.js` |
-| Stacked rounded division cards | `sections/Divisions.jsx` |
-| Cream -> white statement | `sections/Statement.jsx` |
-| Pinned gallery (full-bleed -> card, per-slide bg) | `sections/InsideGallery.jsx` |
-| Rounded footer with line-draw | `components/Footer.jsx` |
-| Menu overlay, adaptive nav colour | `components/Nav.jsx` |
+## Step-by-Step Setup & How to Run
 
-## Notes
-- Reduced-motion: pinned scenes jump to their final state; no smooth scroll.
-- Touch: vertical swipes scroll the page, horizontal swipes rotate the 3D model.
-- The 3D render loop only runs while the explorer is on screen.
-- Fonts (Instrument Serif, Inter Tight) load from Google Fonts.
-- Project cards are not yet linked to detail pages; add `/projects/:slug` when the client has case-study content.
+### 1. Install Dependencies
 
-## Retiming the collage -> About sequence
-`src/sections/CollageAbout.jsx` has one table of times near the timeline:
-`const T = { expandEnd, textIn, textHold, textOut, shrink, sideIn, sideOut, zoom, about }`.
-1 unit is roughly a third of a screen of scroll; total pin length is `end: '+=620%'`. Change those numbers to speed up or slow down any beat.
-Card poses (start / full / small / about) live in `poses()` at the top of the same file.
-Why real box sizes and not clip-path: browsers re-serialise `inset()` values, which made GSAP pair numbers wrongly and skew the card to one side.
+Open PowerShell in the project root (`d:\Downloads\Morais\oriel`) and run:
+
+```powershell
+# Install frontend packages
+npm install
+
+# Install backend packages
+cd server
+npm install
+cd ..
+```
+
+---
+
+### 2. Configure Environment Variables (`server/.env`)
+
+Create `server/.env` by copying `server/.env.example`:
+
+```powershell
+Copy-Item server\.env.example server\.env
+```
+
+Open `server/.env` and fill in your values:
+
+```env
+NODE_ENV=development
+PORT=5000
+CLIENT_URL=http://localhost:5173
+
+# 1) MongoDB Atlas connection string
+MONGODB_URI=mongodb+srv://<username>:<password>@<cluster>.mongodb.net/morais_cms?retryWrites=true&w=majority
+
+# 2) Long random secret for JWT login cookies (32+ characters)
+JWT_SECRET=your_super_long_random_secret_key_here_123456
+JWT_EXPIRES_IN=7d
+COOKIE_NAME=morais_admin_token
+
+# 3) Cloudinary credentials (from Cloudinary Dashboard)
+# Note: If left as default, uploads automatically fall back to local server/uploads/ folder
+CLOUDINARY_CLOUD_NAME=your_cloud_name
+CLOUDINARY_API_KEY=your_api_key
+CLOUDINARY_API_SECRET=your_api_secret
+CLOUDINARY_FOLDER=morais
+
+# 4) Your initial Admin login credentials (used when seeding)
+ADMIN_NAME=MORAIS Administrator
+ADMIN_EMAIL=admin@moraisconstructions.in
+ADMIN_PASSWORD=ChangeMeStrongPassword123!
+```
+
+> **MongoDB Atlas tip**: Make sure your current IP address (or `0.0.0.0/0` for development) is allowed under **Network Access** in MongoDB Atlas.
+
+---
+
+### 3. Seed & Migrate Existing Data into MongoDB
+
+Run this **once** to create your Admin user and migrate all 8 projects, galleries, 5 catalogues, 4 services, about content, and site settings into MongoDB (and Cloudinary if configured):
+
+```powershell
+cd server
+npm run seed
+cd ..
+```
+
+*(Safe to run again — it will not create duplicate records.)*
+
+---
+
+### 4. Run Backend and Frontend (Two Terminals)
+
+You need **two** terminal windows open at the same time:
+
+**Terminal 1 — Start the Backend API (`http://localhost:5000`):**
+```powershell
+cd server
+npm run dev
+```
+You should see:
+`MongoDB connected: ...`
+`MORAIS CMS API listening on http://localhost:5000 (development)`
+
+**Terminal 2 — Start the Frontend (`http://localhost:5173`):**
+```powershell
+npm run dev
+```
+Vite automatically proxies `/api` and `/uploads` requests to `http://localhost:5000`.
+
+---
+
+### 5. Open the Website & Admin Panel
+
+- **Public Website**: [http://localhost:5173](http://localhost:5173)
+- **Admin CMS Login**: [http://localhost:5173/admin](http://localhost:5173/admin)
+  - Sign in using the `ADMIN_EMAIL` and `ADMIN_PASSWORD` you set in `server/.env`.
+
+---
+
+## Production Build
+
+To build the frontend for production:
+```powershell
+npm run build
+```
+
+If you host the frontend and backend on **different** domains in production:
+1. Create `.env` in the root folder (from `.env.example`) and set `VITE_API_URL=https://your-backend-domain.com`.
+2. In `server/.env`, set `NODE_ENV=production` and `CLIENT_URL=https://your-frontend-domain.com`.
+
+---
+
+## Quick Troubleshooting
+
+- **Website shows "Unable to load projects" or blank data**: Make sure Terminal 1 (`cd server; npm run dev`) is running and you ran `npm run seed`.
+- **Login fails on `/admin`**: Check that `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `server/.env` match what you typed, and that `npm run seed` finished without errors.
+- **Images not uploading to Cloudinary**: Verify `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` in `server/.env`. Without them, uploads save locally to `server/uploads/`.

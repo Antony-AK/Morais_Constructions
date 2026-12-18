@@ -1,7 +1,10 @@
 import { useLayoutEffect, useRef } from 'react';
 import { gsap, SplitText, reducedMotion } from '../lib/gsap';
+import { useSiteData } from '../context/SiteDataContext';
 
 export default function Statement() {
+  const { settings } = useSiteData();
+  const st = settings.statement || {};
   const root = useRef(null);
   useLayoutEffect(() => {
     const el = root.current;
@@ -15,8 +18,8 @@ export default function Statement() {
   }, []);
   return (
     <section ref={root} className="st" data-nav="dark" aria-label="Our belief">
-      <p className="eyebrow">Our belief</p>
-      <h2 className="st-text h-lg">Not every home needs to be grand.<br />Every home needs to be right.</h2>
+      <p className="eyebrow">{st.eyebrow || 'Our belief'}</p>
+      <h2 className="st-text h-lg">{st.line1 || 'Not every home needs to be grand.'}<br />{st.line2 || 'Every home needs to be right.'}</h2>
     </section>
   );
 }

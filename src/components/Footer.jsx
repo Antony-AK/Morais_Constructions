@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { gsap, ScrollTrigger, reducedMotion } from '../lib/gsap';
 import { scrollToY } from '../lib/smooth';
-import { navLinks, site } from '../data/site';
+import { useSiteData } from '../context/SiteDataContext';
 import { gridImages } from '../data/media';
 
 const STYLES = `
@@ -37,6 +37,8 @@ const timeInIndia = () =>
   new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' }).format(new Date());
 
 export default function Footer() {
+  const { settings: site } = useSiteData();
+  const navLinks = site.navLinks || [];
   const root = useRef(null), inner = useRef(null), ctaWrap = useRef(null), ctaBtn = useRef(null), ringRef = useRef(null);
   const [time, setTime] = useState(timeInIndia);
   const { pathname } = useLocation();
@@ -185,9 +187,15 @@ export default function Footer() {
               <a href={`tel:${site.phone}`} className="rollhost w-fit"><Roll>{site.phone}</Roll></a>
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
-              {site.socials.map((social) => (
-                <span key={social} className="rounded-full border border-current/30 px-3 py-1 text-[11px]">{social}</span>
-              ))}
+              {(site.socials || []).map((social) => {
+                const label = typeof social === 'string' ? social : social.label;
+                const url = typeof social === 'object' ? social.url : '';
+                return url ? (
+                  <a key={label} href={url} target="_blank" rel="noreferrer" className="rounded-full border border-current/30 px-3 py-1 text-[11px] hover:bg-white/10">{label}</a>
+                ) : (
+                  <span key={label} className="rounded-full border border-current/30 px-3 py-1 text-[11px]">{label}</span>
+                );
+              })}
             </div>
           </div>
         </div>

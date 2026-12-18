@@ -112,3 +112,14 @@ $RECYCLE.BIN/
 *.sqlite
 *.sqlite3
 *.db
+
+
+# ==========================================
+# BACKEND / SERVER
+# ==========================================
+
+server/node_modules/
+server/.env
+server/.env.*
+!server/.env.example
+!server/.env.sample

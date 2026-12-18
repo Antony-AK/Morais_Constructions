@@ -1,8 +1,8 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { gsap, ScrollTrigger, reducedMotion } from '../lib/gsap';
 import MagneticButton from '../components/MagneticButton';
-import { projects } from '../data/projects';
+import { api, getApiError } from '../lib/api';
 
 const ModelViewer3D = lazy(() => import('../components/ModelViewer3D'));
 
@@ -55,28 +55,56 @@ const Chars = ({ text }) => (
 
 export default function ProjectDetail() {
   const { slug } = useParams();
-  const projectIndex = useMemo(() => Math.max(0, projects.findIndex((p) => p.slug === slug)), [slug]);
-  const project = projects[projectIndex];
-  const nextProject = projects[(projectIndex + 1) % projects.length];
-  const related = useMemo(() => projects.filter((p) => p.slug !== project.slug).slice(0, 2), [project.slug]);
+  const [data, setData] = useState({ project: null, nextProject: null, related: [] });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   const root = useRef(null), viewerZoneRef = useRef(null), counterRef = useRef(null);
   const [viewerReady, setViewerReady] = useState(false);
 
-  useEffect(() => { document.title = `${project.name} — MORAIS`; window.scrollTo(0, 0); }, [project.name, project.slug]);
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError('');
+    setViewerReady(false);
+    window.scrollTo(0, 0);
+    api
+      .get(`/api/public/projects/${slug}`)
+      .then((res) => {
+        if (!active) return;
+        setData({
+          project: res.data.project,
+          nextProject: res.data.nextProject,
+          related: res.data.related || [],
+        });
+        document.title = `${res.data.project.name} — MORAIS`;
+      })
+      .catch((err) => {
+        if (active) setError(getApiError(err, 'Project not found.'));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [slug]);
+
+  const { project, nextProject, related } = data;
 
   /* lazy-mount the 3D viewer near the viewport */
   useEffect(() => {
-    if (viewerReady) return undefined;
+    if (viewerReady || !project) return undefined;
     const el = viewerZoneRef.current;
     if (!el || typeof IntersectionObserver === 'undefined') { setViewerReady(true); return undefined; }
     const io = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) { setViewerReady(true); io.disconnect(); } }, { rootMargin: '250px' });
     io.observe(el);
     return () => io.disconnect();
-  }, [viewerReady, project.slug]);
+  }, [viewerReady, project?.slug]);
 
   /* ---------- all scroll motion ---------- */
   useLayoutEffect(() => {
+    if (!project || !root.current) return undefined;
     gsap.set(root.current, { '--bg': TONES.white.bg, '--fg': TONES.white.fg, '--ac': TONES.white.ac });
     if (reducedMotion()) { gsap.set('.pd-word', { opacity: 1 }); return undefined; }
     const mm = gsap.matchMedia();
@@ -155,7 +183,7 @@ export default function ProjectDetail() {
     }, root);
     ScrollTrigger.refresh();
     return () => { mm.revert(); ctx.revert(); };
-  }, [project.slug]);
+  }, [project?.slug]);
 
   /* ---------- smooth wheel scrolling ---------- */
   useEffect(() => {
@@ -181,8 +209,27 @@ export default function ProjectDetail() {
     return () => { cancelAnimationFrame(raf); window.removeEventListener('wheel', wheel); window.removeEventListener('scroll', sync); };
   }, []);
 
-  const words = project.blurb.split(' ');
-  const nameWords = project.name.split(' ');
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-white text-sm text-[#101436]">
+        Loading project...
+      </div>
+    );
+  }
+
+  if (error || !project) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-white px-6 text-center text-[#101436]">
+        <p className="text-lg font-medium">{error || 'Project not found.'}</p>
+        <Link to="/projects" className="rounded-full border border-current px-6 py-2.5 text-xs font-medium">
+          Back to all projects
+        </Link>
+      </div>
+    );
+  }
+
+  const words = (project.blurb || '').split(' ');
+  const nameWords = (project.name || '').split(' ');
 
   return (
     <div ref={root} className="pd overflow-x-clip">
@@ -338,18 +385,20 @@ export default function ProjectDetail() {
       </section>
 
       {/* ───────── 7. Next project: colour floods up on hover ───────── */}
-      <Link to={`/projects/${nextProject.slug}`} data-tone="blue" className="pd-next group relative block overflow-hidden">
-        <span className="pd-fill" style={{ background: 'var(--fg)' }} />
-        <div className="shell relative py-24 transition-colors duration-700 group-hover:text-[var(--bg)] lg:py-36">
-          <p className="text-sm opacity-70">Next commission</p>
-          <div className="mt-4 flex flex-wrap items-end justify-between gap-8">
-            <h2 className="font-[var(--serif)] text-[clamp(3rem,11vw,11rem)] leading-[0.9] tracking-[-0.035em]">{nextProject.name}</h2>
-            <MagneticButton>
-              <span className="btn solid">View project <span aria-hidden="true">→</span></span>
-            </MagneticButton>
+      {nextProject && (
+        <Link to={`/projects/${nextProject.slug}`} data-tone="blue" className="pd-next group relative block overflow-hidden">
+          <span className="pd-fill" style={{ background: 'var(--fg)' }} />
+          <div className="shell relative py-24 transition-colors duration-700 group-hover:text-[var(--bg)] lg:py-36">
+            <p className="text-sm opacity-70">Next commission</p>
+            <div className="mt-4 flex flex-wrap items-end justify-between gap-8">
+              <h2 className="font-[var(--serif)] text-[clamp(3rem,11vw,11rem)] leading-[0.9] tracking-[-0.035em]">{nextProject.name}</h2>
+              <MagneticButton>
+                <span className="btn solid">View project <span aria-hidden="true">→</span></span>
+              </MagneticButton>
+            </div>
           </div>
-        </div>
-      </Link>
+        </Link>
+      )}
     </div>
   );
 }

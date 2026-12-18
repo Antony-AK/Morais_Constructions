@@ -1,42 +1,14 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { gsap, ScrollTrigger, reducedMotion } from '../lib/gsap';
 import JourneyTimeline from '../components/JourneyTimeline';
 import MagneticButton from '../components/MagneticButton';
 import { Cta } from './parts';
-import { gridImages, media } from '../data/media';
+import { api } from '../lib/api';
+import TeamSection from "../components/TeamSection";
 
-const photo = (idx, fallback) => gridImages[idx]?.src || fallback;
 const SMOOTH_SCROLL = true;
-
-/* ---------- content ---------- */
-const reasons = [
-  { title: 'Quality', text: 'We bring deep industry knowledge and craftsmanship to every project.', image: photo(2, media.hero.src) },
-  { title: 'Reliability', text: 'Over two decades of experience since our establishment in 1998.', image: photo(4, media.hero.src) },
-  { title: 'Timely delivery', text: 'Our team ensures timely project delivery on every site we take on.', image: photo(6, media.hero.src) },
-  { title: 'Safety', text: 'Strict safety standards are maintained from the first day to handover.', image: photo(8, media.hero.src) },
-  { title: 'Clear communication', text: 'Transparent communication with you throughout the project.', image: photo(9, media.hero.src) },
-];
-
-const disciplines = [
-  {
-    title: 'Architecture',
-    text: 'Our architects study the site, the climate and the way people live before a single line is drawn, bringing spatial thinking, material intelligence and construction knowledge together from the start.',
-    points: ['Site & climate analysis', 'Spatial planning & 3D studies', 'Statutory approvals', 'Bespoke interior architecture'],
-    image: photo(1, media.pageArch.src),
-    to: '/architecture',
-    cta: 'Discover architecture',
-  },
-  {
-    title: 'Construction',
-    text: 'A design is only as strong as its execution. Our engineers, supervisors and craftspeople protect quality, budgets and the intent behind every project.',
-    points: ['RCC & structural execution', 'Waterproofing & building envelopes', 'Stone & timber craftsmanship', 'Quality and site reporting'],
-    image: photo(7, media.pageBuild.src),
-    to: '/construction',
-    cta: 'Discover construction',
-  },
-];
 
 const STYLES = `
 .ab{--bg:#fff;--fg:#101436;--ac:#2B3AFF;background:var(--bg);color:var(--fg)}
@@ -68,12 +40,25 @@ const Ln = ({ children }) => <span className="ab-ln"><span>{children}</span></sp
 
 export default function About() {
   const root = useRef(null), peekRef = useRef(null), marqueeRef = useRef(null), panelsRef = useRef(null);
+  const [about, setAbout] = useState(null);
+  const [loading, setLoading] = useState(true);
 
-  useEffect(() => { document.title = 'About — Morais Constructions'; }, []);
+  useEffect(() => {
+    document.title = 'About — Morais Constructions';
+    let active = true;
+    api
+      .get('/api/public/about')
+      .then((res) => { if (active) setAbout(res.data.about); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  const reasons = about?.reasons || [];
+  const disciplines = about?.disciplines || [];
 
   /* ---------- page motion ---------- */
   useLayoutEffect(() => {
-    if (reducedMotion()) return undefined;
+    if (loading || !about || reducedMotion()) return undefined;
     const mm = gsap.matchMedia();
     const ctx = gsap.context(() => {
       // hero: curtains lift off the image, headline lines slide up with a slight skew
@@ -162,7 +147,7 @@ export default function About() {
 
     document.fonts?.ready?.then(() => ScrollTrigger.refresh());
     return () => { mm.revert(); ctx.revert(); };
-  }, []);
+  }, [loading, Boolean(about)]);
 
   /* ---------- smooth wheel scrolling ---------- */
   useEffect(() => {
@@ -188,7 +173,16 @@ export default function About() {
     return () => { cancelAnimationFrame(raf); window.removeEventListener('wheel', wheel); window.removeEventListener('scroll', sync); };
   }, []);
 
-  const tags = ['Residential', 'Commercial', 'Since 1998', 'Thoothukudi'];
+  if (loading || !about) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-white text-sm text-[#101436]">
+        Loading studio story...
+      </div>
+    );
+  }
+
+  const tags = about.heroTags || ['Residential', 'Commercial', 'Since 1998', 'Thoothukudi'];
+  const titleLines = about.heroTitleLines?.length ? about.heroTitleLines : ['Built with', 'care, since', '1998.'];
 
   return (
     <div ref={root} className="ab overflow-x-clip">
@@ -199,13 +193,15 @@ export default function About() {
         <div className="grid gap-12 lg:grid-cols-12">
           <div className="flex flex-col justify-between lg:col-span-7">
             <h1 className="font-[var(--serif)] text-[clamp(3.4rem,9.5vw,10rem)] leading-[0.92] tracking-[-0.04em]">
-              <Ln>Built with</Ln>
-              <Ln>care, since</Ln>
-              <Ln><span className="ab-outline">1998.</span></Ln>
+              {titleLines.map((line, i) => (
+                <Ln key={i}>
+                  {i === titleLines.length - 1 ? <span className="ab-outline">{line}</span> : line}
+                </Ln>
+              ))}
             </h1>
             <div className="mt-14 max-w-lg">
               <p className="ab-hero-fade text-lg leading-relaxed">
-                Morais Constructions is established in 1998 in Thoothukudi and has grown into a trusted name in providing construction services including residential and commercial projects.
+                {about.heroIntro}
               </p>
               <div className="ab-hero-fade mt-8 flex flex-wrap gap-2">
                 {tags.map((t) => <span key={t} className="rounded-full border border-current/30 px-4 py-1.5 text-xs">{t}</span>)}
@@ -216,20 +212,20 @@ export default function About() {
           <div className="relative lg:col-span-5">
             <div className="ab-par-a relative">
               <div className="relative aspect-[4/5] overflow-hidden rounded-[4px] bg-black/10">
-                <img src={photo(13, media.hero.src)} alt="Morais Constructions project" fetchPriority="high" decoding="async" className="ab-hero-img h-full w-full object-cover" />
+                <img src={about.heroMainImage || '/images/hero.jpg'} alt="Morais Constructions project" fetchPriority="high" decoding="async" className="ab-hero-img h-full w-full object-cover" />
                 <span className="ab-curtain absolute inset-0 origin-top bg-white" />
                 <span className="ab-curtain absolute inset-0 origin-top bg-[var(--ac)]" />
               </div>
             </div>
             <div className="ab-par-b absolute -bottom-10 -left-6 hidden w-[46%] sm:block lg:-left-16">
               <div className="aspect-square overflow-hidden rounded-[4px] border-[6px] border-white bg-black/10">
-                <img src={photo(3, media.hero.src)} alt="" loading="lazy" className="h-full w-full object-cover" />
+                <img src={about.heroSecondaryImage || '/images/c2.jpg'} alt="" loading="lazy" className="h-full w-full object-cover" />
               </div>
             </div>
             <svg className="ab-badge absolute -right-4 -top-10 h-32 w-32 sm:-right-8 sm:h-36 sm:w-36" viewBox="0 0 120 120" aria-hidden="true">
               <defs><path id="ab-circ" d="M60 60m-46 0a46 46 0 1 1 92 0a46 46 0 1 1-92 0" /></defs>
               <circle cx="60" cy="60" r="58" fill="var(--ac)" />
-              <text fill="#fff" fontSize="9.5" letterSpacing="3.2"><textPath href="#ab-circ">MORAIS CONSTRUCTIONS · THOOTHUKUDI · 1998 · </textPath></text>
+              <text fill="#fff" fontSize="9.5" letterSpacing="3.2"><textPath href="#ab-circ">{about.badgeText}</textPath></text>
             </svg>
           </div>
         </div>
@@ -260,21 +256,21 @@ export default function About() {
         <div className="shell relative grid gap-14 lg:grid-cols-12">
           <div className="lg:col-span-5">
             <div className="ab-portrait aspect-[4/5] overflow-hidden rounded-[4px] bg-black/10">
-              <img src={photo(10, '/images/about.jpg')} alt="Rajesh Morais, owner and contractor" loading="lazy" className="h-full w-full object-cover" />
+              <img src={about.ownerImage || '/images/about.jpg'} alt={`${about.ownerName}, ${about.ownerRole}`} loading="lazy" className="h-full w-full object-cover" />
             </div>
             <div className="mt-4 flex items-baseline justify-between border-b border-current/25 pb-3 text-sm">
-              <span className="font-medium">Rajesh Morais</span>
-              <span className="opacity-70">Owner &amp; contractor</span>
+              <span className="font-medium">{about.ownerName}</span>
+              <span className="opacity-70">{about.ownerRole}</span>
             </div>
           </div>
 
           <div className="flex flex-col justify-center lg:col-span-6 lg:col-start-7">
-            <h2 data-ab className="font-[var(--serif)] text-[clamp(2.6rem,5.5vw,5.5rem)] leading-[0.98] tracking-[-0.03em]">About us</h2>
+            <h2 data-ab className="font-[var(--serif)] text-[clamp(2.6rem,5.5vw,5.5rem)] leading-[0.98] tracking-[-0.03em]">{about.aboutTitle || 'About us'}</h2>
             <p data-ab className="mt-8 font-[var(--serif)] text-[clamp(1.5rem,2.4vw,2.2rem)] leading-[1.25]">
-              I am Rajesh Morais, the proud owner and contractor of Morais Constructions, established in 1998 and located in Thoothukudi.
+              {about.aboutLead}
             </p>
             <p data-ab className="mt-6 max-w-xl text-base leading-relaxed opacity-80">
-              Over the years, we have built a solid reputation for delivering high-quality residential and commercial construction projects with a commitment to excellence, safety, and client satisfaction.
+              {about.aboutBody}
             </p>
           </div>
         </div>
@@ -284,9 +280,9 @@ export default function About() {
       <section className="ab-why bg-[#101436] py-24 text-[#ECEAE2] lg:py-36">
         <div className="shell">
           <div className="mb-14 grid gap-8 lg:grid-cols-12 lg:items-end">
-            <h2 data-ab className="font-[var(--serif)] text-[clamp(3rem,8vw,8rem)] leading-[0.9] tracking-[-0.04em] lg:col-span-6">Why choose us?</h2>
+            <h2 data-ab className="font-[var(--serif)] text-[clamp(3rem,8vw,8rem)] leading-[0.9] tracking-[-0.04em] lg:col-span-6">{about.whyTitle || 'Why choose us?'}</h2>
             <p data-ab className="max-w-md text-base leading-relaxed opacity-80 lg:col-span-5 lg:col-start-8">
-              Choosing Morais Constructions means partnering with a company committed to quality, reliability, and customer satisfaction, with over two decades of experience since our establishment in 1998.
+              {about.whySubtitle}
             </p>
           </div>
 
@@ -345,12 +341,14 @@ export default function About() {
         {disciplines.map((d) => <img key={d.title} src={d.image} alt="" className="absolute inset-0 h-full w-full object-cover" />)}
       </div>
 
-      {/* ───────── 6. Journey timeline (unchanged) + CTA ───────── */}
-      <JourneyTimeline />
+      <TeamSection team={about.team} />
+
+      {/* ───────── 6. Journey timeline + CTA ───────── */}
+      <JourneyTimeline milestones={about.milestones?.length ? about.milestones : undefined} />
 
       <Cta
-        title="Let’s shape something enduring."
-        text="Whether you have a plot, a concept sketch, or a turnkey build in mind, our architects and builders are ready to talk."
+        title={about.ctaTitle || 'Let’s shape something enduring.'}
+        text={about.ctaText || 'Whether you have a plot, a concept sketch, or a turnkey build in mind, our architects and builders are ready to talk.'}
       />
     </div>
   );

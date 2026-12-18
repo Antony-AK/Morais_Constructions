@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { gsap, ScrollTrigger, reducedMotion } from '../lib/gsap';
 import { Cta } from './parts';
 import { media } from '../data/media';
-import { projects } from '../data/projects';
+import { api } from '../lib/api';
 
 const SMOOTH_SCROLL = true;
 const FLOORS = 6;
@@ -76,6 +76,11 @@ const setDash = (el) => {
 
 export default function Construction() {
   useEffect(() => { document.title = 'Construction — Morais Constructions'; }, []);
+
+  const [projects, setProjects] = useState([]);
+  useEffect(() => {
+    api.get('/api/public/projects').then((res) => setProjects(res.data.projects || [])).catch(() => {});
+  }, []);
 
   const root = useRef(null), heroRef = useRef(null);
   const built = projects.filter((p) => p.scope?.includes('Construction')).slice(0, 2);
