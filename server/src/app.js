@@ -24,14 +24,21 @@ app.use(
   })
 );
 
-const allowedOrigins = env.clientUrl.split(',').map((s) => s.trim()).filter(Boolean);
+const allowedOrigins = env.clientUrl
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
 app.use(
   cors({
     origin: (origin, callback) => {
       if (!origin || allowedOrigins.includes(origin)) {
         return callback(null, true);
       }
-      return callback(null, true);
+
+      return callback(
+        new Error(`Origin ${origin} is not allowed by CORS`)
+      );
     },
     credentials: true,
   })
