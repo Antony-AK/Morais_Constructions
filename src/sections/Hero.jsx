@@ -6,7 +6,7 @@ import { scrollToY } from '../lib/smooth';
 import useSplitReveal from '../lib/useSplitReveal';
 import { media } from '../data/media';
 import { useSiteData } from '../context/SiteDataContext';
-import herovid from '../assests/herovid.mp4';
+import herovid from '../assests/morais_vidoe.mp4';
 
 export default function Hero() {
   const { settings } = useSiteData();

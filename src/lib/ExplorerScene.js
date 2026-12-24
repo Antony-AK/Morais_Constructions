@@ -3,22 +3,29 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { gsap } from './gsap';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { buildHouse } from './house';
+import { buildStructure } from './structure';
 
+// Client flow: full view -> exploded -> structure -> columns & beams -> walls -> floors -> doors -> elevation -> interiors
+// mode: 'full' (landscape + materials) | 'exploded' (materials, parts pulled apart) | 'arch' (blueprint) | 'elevation' (blueprint, front-on)
 export const STEPS = [
-  { key: 'full', title: 'Full View', sub: 'Complete building overview', active: 'all', cam: [32, 14, 34], target: [4, 5.5, 2] },
-  { key: 'foundation', title: 'Foundation', sub: 'Reinforced concrete raft & plinth', active: ['foundation'], cam: [24, 22, 28], target: [0, -0.8, 0] },
-  { key: 'walls', title: 'Walls', sub: 'Reinforced concrete & stone shell', active: ['walls'], cam: [-27, 16, 30], target: [0, 6, 0] },
-  { key: 'floor', title: 'Floors', sub: 'Honed marble finish', active: ['floor'], cam: [14, 38, 16], target: [4, 5, 0] },
-  { key: 'roof', title: 'Roof', sub: 'Insulated flat roof & carport', active: ['roof'], cam: [14, 28, 32], target: [3, 11, 0] },
-  { key: 'stairs', title: 'Stairs', sub: 'Oak-finished staircase', active: ['stairs'], cam: [6, 8, 16], target: [-3, 4, 1] },
-  { key: 'glazing', title: 'Windows & Doors', sub: 'Thermally broken glazing', active: ['glass', 'frames'], cam: [22, 9, 32], target: [2, 5, 5] },
-  { key: 'interior', title: 'Interiors', sub: 'Furnished living spaces', active: ['furniture', 'floor'], cam: [18, 26, 26], target: [0, 5, 0] },
+  { key: 'full', mode: 'full', title: 'Full View', sub: 'Complete building overview', active: 'all', cam: [32, 14, 34], target: [4, 5.5, 2] },
+  { key: 'exploded', mode: 'exploded', title: 'Exploded View', sub: 'Every building system, pulled apart', active: 'all', cam: [66, 38, 92], target: [0, 26, 8] },
+  { key: 'foundation', mode: 'arch', title: 'Structure', sub: 'Foundation: reinforced concrete raft & pile caps', active: ['foundation'], cam: [24, 22, 28], target: [0, -0.8, 0] },
+  { key: 'columns', mode: 'arch', title: 'Columns & Beams', sub: 'Reinforced concrete frame', active: ['columns', 'beams'], cam: [26, 20, 30], target: [1, 5, 0] },
+  { key: 'walls', mode: 'arch', title: 'Walls', sub: 'Reinforced concrete & stone shell', active: ['walls'], cam: [-27, 16, 30], target: [0, 6, 0] },
+  { key: 'floor', mode: 'arch', title: 'Floors', sub: 'Honed marble finish', active: ['floor'], cam: [14, 38, 16], target: [4, 5, 0] },
+  { key: 'doors', mode: 'arch', title: 'Doors', sub: 'Pivot entrance & sliding glass doors', active: ['doors'], cam: [22, 9, 32], target: [2, 5, 5] },
+  { key: 'elevation', mode: 'elevation', title: 'Elevation View', sub: 'Front elevation', active: 'every', fov: 14, still: true, cam: [0, 6.5, 105], target: [0, 6.2, 2] },
+  { key: 'interior', mode: 'arch', title: 'Interiors', sub: 'Furnished living spaces', active: ['furniture', 'floor'], cam: [18, 26, 26], target: [0, 5, 0] },
 ];
 
 const LOOK = {
   foundation: { color: '#9a968e', op: 1 }, walls: { color: '#efece6', op: 1 }, floor: { color: '#e0d8c8', op: 1 },
   roof: { color: '#c58b52', op: 1 }, stairs: { color: '#b98a57', op: 1 }, glass: { color: '#a9cdee', op: 0.45 }, frames: { color: '#2b3036', op: 1 },
   furniture: { color: '#ffffff', op: 1 },
+  // inner = hidden in the normal full view, shown in the exploded and blueprint steps
+  columns: { color: '#b9b4aa', op: 1, inner: true }, beams: { color: '#a29d93', op: 1, inner: true },
+  doors: { color: '#4a3426', op: 1 },
 };
 const GHOST = new THREE.Color('#9fbfe8');
 const EDGE_GHOST = new THREE.Color('#d7e7ff');
@@ -45,6 +52,7 @@ export default class ExplorerScene {
     this.container = container; this.reduced = reduced; this.running = false; this.step = 0; this.fullMode = true;
     this.mobile = isMobile(); this.wanted = false; this.disposed = false;
     this.minDt = 0; this.lastT = 0;
+    this.mode = 'full'; this.exT = { t: 0 }; this.expl = {};
     const w = container.clientWidth || 800; const h = container.clientHeight || 600;
     const dpr = window.devicePixelRatio || 1;
     this.maxPR = Math.min(dpr, this.mobile ? 1.75 : 2); this.pr = this.maxPR;
@@ -58,7 +66,7 @@ export default class ExplorerScene {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(34, w / h, 3, 300);
+    this.camera = new THREE.PerspectiveCamera(34, w / h, 3, 420);
 
     // soft image-based light + a warm sun + a cool rim light; no shadow maps (shadows are baked)
     const pm = new THREE.PMREMGenerator(this.renderer);
@@ -100,6 +108,10 @@ export default class ExplorerScene {
       } catch (e) { console.warn('Model failed to load, using the built-in building.', e); }
     }
     if (!built) built = buildHouse({ mobile: this.mobile });
+    if (!built.root) {
+      // columns, beams and doors are built here, so the building file stays as it is
+      Object.entries(buildStructure()).forEach(([k, m]) => { if (!built.parts[k]) built.parts[k] = [m]; });
+    }
     if (this.disposed) return;
     this.maps = built.maps || {};
     this.landscape = built.landscape; this.landMats = built.landscapeMaterials;
@@ -107,7 +119,7 @@ export default class ExplorerScene {
     if (built.root) this.group.add(built.root);
 
     Object.entries(built.parts).forEach(([key, meshes]) => {
-      const look = LOOK[key];
+      const look = LOOK[key]; if (!look) return;
       const map = this.maps[key] || null;
       const fill = new THREE.MeshStandardMaterial({
         color: GHOST.clone(), transparent: true, opacity: 0.05,
@@ -118,7 +130,7 @@ export default class ExplorerScene {
       });
       const edge = new THREE.LineBasicMaterial({ color: EDGE_GHOST.clone(), transparent: true, opacity: 0.8 });
       // textured parts render their texture (white base) only in full view
-      this.parts[key] = { fill, edge, look, map, solid: new THREE.Color(map ? '#ffffff' : look.color), hasMap: false };
+      this.parts[key] = { fill, edge, look, map, solid: new THREE.Color(map ? '#ffffff' : look.color), hasMap: false, meshes };
       this.state[key] = { t: 0 };
       const order = (this.order = (this.order || 0) + 1) * 2;
       meshes.forEach((m) => {
@@ -127,28 +139,68 @@ export default class ExplorerScene {
         ls.renderOrder = order + 1; m.add(ls);
       });
     });
+    this.computeExplode(!!built.root);
     this.apply();
     this.setStep(0, true);
   }
 
+  // where each part goes in the exploded view: a vertical stack, with the add-ons pulled out to the sides
+  computeExplode(disabled) {
+    Object.keys(this.parts).forEach((k) => { this.expl[k] = { x: 0, y: 0, z: 0 }; });
+    if (disabled) return;
+    this.group.updateMatrixWorld(true);
+    const gap = this.mobile ? 1.2 : 1.6; let cursor = null;
+    ['foundation', 'columns', 'beams', 'floor', 'walls', 'roof'].forEach((k) => {
+      if (!this.parts[k]) return;
+      const b = new THREE.Box3(); this.parts[k].meshes.forEach((m) => b.expandByObject(m));
+      if (b.isEmpty()) return;
+      const dy = cursor === null ? 0 : cursor + gap - b.min.y;
+      this.expl[k] = { x: 0, y: dy, z: 0 }; cursor = b.max.y + dy;
+    });
+    const wy = this.expl.walls?.y || 0, fy = this.expl.floor?.y || 0;
+    const set = (k, x, y, z) => { if (this.expl[k]) this.expl[k] = { x, y, z }; };
+    set('glass', 0, wy, 13); set('frames', 0, wy, 13); set('doors', 0, wy, 24);
+    set('stairs', -22, fy, 0); set('furniture', 34, fy, 0);
+    // overall bounds of the pulled-apart building, used to frame the camera
+    this.explBox = new THREE.Box3();
+    Object.entries(this.parts).forEach(([k, p]) => {
+      const b = new THREE.Box3(); p.meshes.forEach((m) => b.expandByObject(m));
+      const o = this.expl[k]; if (!b.isEmpty()) this.explBox.union(b.translate(new THREE.Vector3(o.x, o.y, o.z)));
+    });
+  }
+
+  applyExplode() {
+    const t = this.exT.t;
+    Object.entries(this.parts).forEach(([k, p]) => {
+      const o = this.expl[k]; if (o) p.meshes.forEach((m) => m.position.set(o.x * t, o.y * t, o.z * t));
+    });
+  }
+
   apply() {
+    const elev = this.mode === 'elevation';
     Object.entries(this.parts).forEach(([k, p]) => {
       const t = this.state[k].t;
       let solid;
       if (this.fullMode) {
         if (p.map && !p.hasMap) { p.fill.map = p.map; p.fill.needsUpdate = true; p.hasMap = true; }
         p.fill.color.copy(GHOST).lerp(p.solid, t);
-        p.fill.opacity = THREE.MathUtils.lerp(0.05, p.look.op, t);
-        solid = t > 0.98 && p.look.op === 1;
         p.edge.color.copy(EDGE_GHOST);
-        p.edge.opacity = THREE.MathUtils.lerp(0.8, 0.1, t);
+        if (p.look.inner) {
+          // hidden inside the building: fades in only for the exploded view
+          p.fill.opacity = t * p.look.op; solid = t > 0.98 && p.look.op === 1; p.edge.opacity = 0.35 * t;
+        } else {
+          p.fill.opacity = THREE.MathUtils.lerp(0.05, p.look.op, t);
+          solid = t > 0.98 && p.look.op === 1;
+          p.edge.opacity = THREE.MathUtils.lerp(0.8, 0.1, t);
+        }
       } else {
         // Architectural mode: selected part solid white, the rest blue outlines
         // (furniture keeps its own colours and only shows its lines in the Interiors step)
         if (p.hasMap) { p.fill.map = null; p.fill.needsUpdate = true; p.hasMap = false; }
         p.fill.color.copy(WHITE);
-        p.fill.opacity = t;
-        solid = t > 0.98;
+        const see = elev && k === 'glass';          // elevation: glass stays see-through
+        p.fill.opacity = see ? t * 0.3 : t;
+        solid = t > 0.98 && !see;
         p.edge.color.copy(ARCH_EDGE);
         p.edge.opacity = k === 'furniture' ? 0.35 * t : 0.95;
       }
@@ -163,33 +215,60 @@ export default class ExplorerScene {
   setStep(i, instant = false) {
     this.step = i;
     const s = STEPS[i];
-    this.fullMode = s.active === 'all';
-    this.scene.background = this.fullMode ? null : ARCH_BG;
+    const mode = s.mode || (s.active === 'all' ? 'full' : 'arch');
+    this.mode = mode; this.fullMode = mode === 'full' || mode === 'exploded';
+    const land = mode === 'full';
+    this.scene.background = land ? null : ARCH_BG;
+    this.controls.autoRotate = !this.reduced && !s.still;   // the elevation stays square-on
     const d = instant || this.reduced ? 0 : 1.2;
     Object.keys(this.parts).forEach((k) => {
-      const on = s.active === 'all' || s.active.includes(k);
+      const on = s.active === 'all' ? (mode === 'exploded' || !this.parts[k].look.inner) : s.active === 'every' || s.active.includes(k);
       gsap.to(this.state[k], { t: on ? 1 : 0, duration: d, ease: 'power2.inOut', onUpdate: () => this.apply(), onComplete: () => this.apply() });
     });
+    // exploded view: parts glide apart / back together
+    const exGoal = mode === 'exploded' ? 1 : 0;
+    gsap.killTweensOf(this.exT);
+    if (instant || this.reduced) { this.exT.t = exGoal; this.applyExplode(); }
+    else gsap.to(this.exT, { t: exGoal, duration: 1.8, ease: 'power3.inOut', onUpdate: () => this.applyExplode() });
     if (this.landscape) {
       const fade = (m) => { if (m.userData?.cut) m.alphaTest = Math.max(0.01, Math.min(m.userData.cut, m.opacity * 0.9)); };
-      if (this.fullMode) this.landscape.visible = true;
+      if (land) this.landscape.visible = true;
       this.landMats.forEach((m) => {
         if (!m.transparent) { m.transparent = true; m.needsUpdate = true; }
         gsap.to(m, {
-          opacity: this.fullMode ? 1 : 0, duration: d, onUpdate: () => fade(m),
+          opacity: land ? 1 : 0, duration: d, onUpdate: () => fade(m),
           onComplete: () => {
             fade(m);
-            if (!this.fullMode) this.landscape.visible = false;
+            if (!land) this.landscape.visible = false;
             else if (m.userData?.rest) { m.transparent = false; m.needsUpdate = true; } // opaque at rest = no sorting, less overdraw
           },
         });
       });
-      if (!this.fullMode && d === 0) this.landscape.visible = false;
+      if (!land && d === 0) this.landscape.visible = false;
     }
-    const aspect = this.camera.aspect; const k = aspect < 0.7 ? 2.2 : aspect < 1 ? 1.8 : aspect < 1.4 ? 1.3 : 1.1;
-    const tg = new THREE.Vector3(...s.target); const cp = new THREE.Vector3(...s.cam).sub(tg).multiplyScalar(k).add(tg);
-    gsap.to(this.camera.position, { x: cp.x, y: cp.y, z: cp.z, duration: instant ? 0 : 1.8, ease: 'power3.inOut' });
-    gsap.to(this.controls.target, { x: tg.x, y: tg.y, z: tg.z, duration: instant ? 0 : 1.8, ease: 'power3.inOut' });
+    const aspect = this.camera.aspect; let k = aspect < 0.7 ? 2.2 : aspect < 1 ? 1.8 : aspect < 1.4 ? 1.3 : 1.1;
+    if (mode === 'elevation') k = aspect < 0.7 ? 2.75 : aspect < 1 ? 2.2 : aspect < 1.4 ? 1.5 : 1.15;
+    let tg = new THREE.Vector3(...s.target); let cp = new THREE.Vector3(...s.cam).sub(tg).multiplyScalar(k).add(tg);
+    if (mode === 'exploded' && this.explBox && !this.explBox.isEmpty()) {
+      // fit the whole stack in view on any screen shape: push the camera back until every corner of its bounds is inside the frustum
+      const bx = this.explBox, c = bx.getCenter(new THREE.Vector3());
+      const dir = new THREE.Vector3(...s.cam).sub(new THREE.Vector3(...s.target)).normalize();
+      const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), dir).normalize();
+      const up = new THREE.Vector3().crossVectors(dir, right);
+      const tanV = Math.tan(THREE.MathUtils.degToRad(17)), tanH = tanV * aspect;
+      let D = 0;
+      for (let n = 0; n < 8; n++) {
+        const q = new THREE.Vector3(n & 1 ? bx.max.x : bx.min.x, n & 2 ? bx.max.y : bx.min.y, n & 4 ? bx.max.z : bx.min.z).sub(c);
+        const depth = q.dot(dir);
+        D = Math.max(D, depth + Math.abs(q.dot(right)) / tanH, depth + Math.abs(q.dot(up)) / tanV);
+      }
+      tg = c; cp = c.clone().addScaledVector(dir, D * 0.9);
+    }
+    const dur = instant ? 0 : 1.8;
+    gsap.to(this.camera.position, { x: cp.x, y: cp.y, z: cp.z, duration: dur, ease: 'power3.inOut' });
+    gsap.to(this.controls.target, { x: tg.x, y: tg.y, z: tg.z, duration: dur, ease: 'power3.inOut' });
+    // the elevation uses a narrow lens from far away, so the facade reads flat like a drawing
+    gsap.to(this.camera, { fov: s.fov || 34, duration: dur, ease: 'power3.inOut', onUpdate: () => this.camera.updateProjectionMatrix() });
   }
 
   resize() {
@@ -235,7 +314,7 @@ export default class ExplorerScene {
   dispose() {
     this.disposed = true; this.running = false; cancelAnimationFrame(this.raf); this.ro.disconnect(); this.controls.dispose();
     document.removeEventListener('visibilitychange', this.onVis);
-    gsap.killTweensOf([this.camera.position, this.controls.target, ...Object.values(this.state), ...(this.landMats || [])]);
+    gsap.killTweensOf([this.camera, this.camera.position, this.controls.target, this.exT, ...Object.values(this.state), ...(this.landMats || [])]);
     const tex = new Set(Object.values(this.maps || {}));
     this.scene.traverse((o) => {
       o.geometry?.dispose?.();

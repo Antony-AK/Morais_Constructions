@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import RoomGallery from '../components/RoomGallery';
 import { api, getApiError } from '../lib/api';
+import ProjectWall from '../components/RoomGallery';
 
 /* The Projects page is the walkable museum, with no hero, grid or CTA.
    RoomGallery shows a plain project grid only if WebGL is unavailable. */
@@ -52,5 +53,5 @@ export default function Projects() {
     );
   }
 
-  return <RoomGallery items={projects} />;
+  return <ProjectWall items={projects} />;
 }

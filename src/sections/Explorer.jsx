@@ -35,7 +35,7 @@ export default function Explorer() {
     const el = root.current;
     const ctx = gsap.context(() => {
       const st = ScrollTrigger.create({
-        trigger: el, start: 'top top', end: '+=850%', pin: true, anticipatePin: 1,
+        trigger: el, start: 'top top', end: '+=1000%', pin: true, anticipatePin: 1,
         onUpdate: (self) => {
           const p = self.progress;
           const ip = clamp(p / INTRO, 0, 1);
@@ -49,7 +49,7 @@ export default function Explorer() {
       trig.current = st;
       // Keep rendering one frame before/after the pin so the canvas never flashes empty
       ScrollTrigger.create({
-        trigger: el, start: 'top bottom', end: () => `+=${window.innerHeight * 10.6}`, invalidateOnRefresh: true,
+        trigger: el, start: 'top bottom', end: () => `+=${window.innerHeight * 12.1}`, invalidateOnRefresh: true,
         onToggle: (self) => scene.current?.setVisible(self.isActive),
         onRefresh: (self) => scene.current?.setVisible(self.isActive),
       });
