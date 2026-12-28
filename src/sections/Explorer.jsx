@@ -4,7 +4,11 @@ import { scrollToY } from '../lib/smooth';
 import ExplorerScene, { STEPS } from '../lib/ExplorerScene';
 import { media, modelUrl, bridgeImage } from '../data/media';
 
-const INTRO = 0.1; // share of the pin used by the opening photograph
+// Scroll length, in screen heights. Change these two numbers to tune the feel.
+const INTRO_SCREENS = 0.5; // opening photograph (was 1)
+const STEP_SCREENS = 0.4; // each of the views (was 1)
+const PIN_SCREENS = INTRO_SCREENS + STEP_SCREENS * STEPS.length; // 4.1 for 9 views (was 10)
+const INTRO = INTRO_SCREENS / PIN_SCREENS; // share of the pin used by the opening photograph
 const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
 
 export default function Explorer() {
@@ -35,7 +39,7 @@ export default function Explorer() {
     const el = root.current;
     const ctx = gsap.context(() => {
       const st = ScrollTrigger.create({
-        trigger: el, start: 'top top', end: '+=1000%', pin: true, anticipatePin: 1,
+        trigger: el, start: 'top top', end: `+=${PIN_SCREENS * 100}%`, pin: true, anticipatePin: 1,
         onUpdate: (self) => {
           const p = self.progress;
           const ip = clamp(p / INTRO, 0, 1);
@@ -49,7 +53,7 @@ export default function Explorer() {
       trig.current = st;
       // Keep rendering one frame before/after the pin so the canvas never flashes empty
       ScrollTrigger.create({
-        trigger: el, start: 'top bottom', end: () => `+=${window.innerHeight * 12.1}`, invalidateOnRefresh: true,
+        trigger: el, start: 'top bottom', end: () => `+=${window.innerHeight * (PIN_SCREENS + 2.1)}`, invalidateOnRefresh: true,
         onToggle: (self) => scene.current?.setVisible(self.isActive),
         onRefresh: (self) => scene.current?.setVisible(self.isActive),
       });
@@ -73,6 +77,11 @@ export default function Explorer() {
     const st = trig.current; if (!st) return;
     scrollToY(st.start + (INTRO + ((i + 0.5) / STEPS.length) * (1 - INTRO)) * (st.end - st.start));
   };
+  // jump past the whole section, to whatever comes after it
+  const skip = () => {
+    const st = trig.current; if (!st) return;
+    scrollToY(st.end + root.current.offsetHeight);
+  };
   const s = STEPS[step];
 
   return (
@@ -94,6 +103,14 @@ export default function Explorer() {
         <div className={`ex-hint eyebrow ${hint ? '' : 'gone'}`} aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.4"><path d="M3 12a9 9 0 0 1 15-6.7M21 12a9 9 0 0 1-15 6.7M18 2v4h-4M6 22v-4h4" /></svg>Drag to rotate</div>
         <div className="ex-progress" aria-hidden="true"><i ref={bar} />{STEPS.map((_, i) => <b key={i} style={{ left: `${(i / (STEPS.length - 1)) * 100}%` }} />)}</div>
         <nav className="ex-dots" aria-label="Structure steps">{STEPS.map((t, i) => (<button key={t.key} type="button" className={i === step ? 'on' : ''} onClick={() => jump(i)} aria-label={`${t.title}, step ${i + 1}`} aria-current={i === step} />))}</nav>
+        <button
+          type="button"
+          className="eyebrow ex-skip"
+          onClick={skip}
+          style={{ position: 'absolute', top: 88, left: '50%', transform: 'translateX(-50%)', pointerEvents: 'auto', whiteSpace: 'nowrap', padding: '10px 18px', borderRadius: 999, border: '1px solid rgba(255,255,255,0.3)', background: 'rgba(0,0,0,0.4)', color: '#fff', cursor: 'pointer' }}
+        >
+          Skip section
+        </button>
       </div>
     </section>
   );

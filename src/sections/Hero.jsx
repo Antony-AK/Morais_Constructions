@@ -1,4 +1,3 @@
-
 import { useLayoutEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { gsap, reducedMotion } from '../lib/gsap';
@@ -8,6 +7,17 @@ import { media } from '../data/media';
 import { useSiteData } from '../context/SiteDataContext';
 import herovid from '../assests/morais_vidoe.mp4';
 
+/* Start downloading the video as soon as the app loads (while the logo intro is
+   still playing), so it is ready when the hero appears. */
+let warmVideo = null;
+if (typeof window !== 'undefined' && window.location.pathname === '/') {
+  warmVideo = document.createElement('video');
+  warmVideo.muted = true;
+  warmVideo.preload = 'auto';
+  warmVideo.src = herovid;
+  warmVideo.load();
+}
+
 export default function Hero() {
   const { settings } = useSiteData();
   const hero = settings.hero || {};
@@ -15,20 +25,12 @@ export default function Hero() {
   const root = useRef(null);
   const title = useRef(null);
 
-  useSplitReveal(title, {
-    immediate: true,
-    delay: 0.7,
-    stagger: 0.14,
-  });
+  useSplitReveal(title, { immediate: true, delay: 0.15, stagger: 0.08 });
 
   useLayoutEffect(() => {
-    let dead = false;
-    let videoElement = null;
-
     const ctx = gsap.context(() => {
       if (reducedMotion()) return;
 
-      // Shared scroll configuration
       const st = (extra = {}) => ({
         trigger: root.current,
         start: 'top top',
@@ -38,7 +40,7 @@ export default function Hero() {
         ...extra,
       });
 
-      // Fog animation
+      // Fog drift
       gsap.to('.fog-blob', {
         xPercent: (i) => (i % 2 ? 12 : -12),
         duration: 9,
@@ -55,142 +57,31 @@ export default function Hero() {
         },
       });
 
-      // Cinematic video intro
-      const tl = gsap.timeline({
-        paused: true,
-        defaults: { ease: 'power4.out' },
-      });
+      // Intro: starts at once, never waits for the video (the poster is already there).
+      // Only transform and opacity are animated, which stays smooth.
+      gsap.timeline({ defaults: { ease: 'power3.out' } })
+        .fromTo('.hero-img video', { scale: 1.15 }, { scale: 1.05, duration: 2, force3D: true }, 0)
+        .fromTo('.hero-fog', { opacity: 1, yPercent: 0 }, { opacity: 0.55, yPercent: 8, duration: 1.6, ease: 'power2.inOut' }, 0)
+        .from('.hero-fade', { y: 22, autoAlpha: 0, duration: 0.7, stagger: 0.08, clearProps: 'transform,opacity,visibility' }, 0.4);
 
-      tl.fromTo(
-        '.hero-img video',
-        {
-          clipPath: 'inset(0 0 100% 0)',
-        },
-        {
-          clipPath: 'inset(0 0 0% 0)',
-          duration: 1.5,
-          ease: 'power4.inOut',
-        }
-      )
-        .fromTo(
-          '.hero-img video',
-          {
-            scale: 1.25,
-          },
-          {
-            scale: 1.05,
-            duration: 3,
-            ease: 'power2.out',
-          },
-          0
-        )
-        .fromTo(
-          '.hero-fog',
-          {
-            opacity: 1,
-            yPercent: 0,
-          },
-          {
-            opacity: 0.55,
-            yPercent: 8,
-            duration: 3.2,
-            ease: 'power2.inOut',
-          },
-          0.6
-        )
-        .from(
-          '.hero-fade',
-          {
-            y: 22,
-            autoAlpha: 0,
-            duration: 1,
-            stagger: 0.12,
-            clearProps: 'transform,opacity,visibility',
-          },
-          1.5
-        );
-
-      // Wait for the video to provide a frame before revealing it
-      videoElement = root.current.querySelector('.hero-img video');
-
-      const playIntro = () => {
-        if (!dead) {
-          tl.play();
-        }
-      };
-
-      if (videoElement) {
-        if (videoElement.readyState >= 2) {
-          playIntro();
-        } else {
-          videoElement.addEventListener('loadeddata', playIntro, {
-            once: true,
-          });
-        }
-      }
-
-      // Parallax on video wrapper
-      gsap.to('.hero-parallax', {
-        scale: 1.12,
-        yPercent: 5,
-        ease: 'none',
-        force3D: true,
-        scrollTrigger: st(),
-      });
-
-      // Hero mist
-      gsap.to('.hero-mist', {
-        opacity: 1,
-        ease: 'none',
-        scrollTrigger: st({
-          start: '40% top',
-          end: 'bottom 30%',
-        }),
-      });
-
-      // Hero text scroll movement
-      gsap.to('.hero-copy', {
-        yPercent: -18,
-        opacity: 0.2,
-        ease: 'none',
-        force3D: true,
-        scrollTrigger: st(),
-      });
+      // Scroll effects
+      gsap.to('.hero-parallax', { scale: 1.12, yPercent: 5, ease: 'none', force3D: true, scrollTrigger: st() });
+      gsap.to('.hero-mist', { opacity: 1, ease: 'none', scrollTrigger: st({ start: '40% top', end: 'bottom 30%' }) });
+      gsap.to('.hero-copy', { yPercent: -18, opacity: 0.2, ease: 'none', force3D: true, scrollTrigger: st() });
     }, root);
 
-    return () => {
-      dead = true;
-
-      if (videoElement) {
-        videoElement.removeEventListener('loadeddata', () => {});
-      }
-
-      ctx.revert();
-    };
+    return () => ctx.revert();
   }, []);
 
   // Scroll to structure section
   const toStructure = (e) => {
     e.preventDefault();
-
     const el = document.getElementById('structure');
-
-    if (el) {
-      scrollToY(
-        el.getBoundingClientRect().top +
-          window.scrollY +
-          window.innerHeight * 0.9
-      );
-    }
+    if (el) scrollToY(el.getBoundingClientRect().top + window.scrollY + window.innerHeight * 0.9);
   };
 
   return (
-    <section
-      ref={root}
-      className="hero"
-      data-nav="light"
-      aria-label="Introduction"
-    >
+    <section ref={root} className="hero" data-nav="light" aria-label="Introduction">
       {/* Video background */}
       <div className="hero-img">
         <div className="hero-parallax">
@@ -205,7 +96,6 @@ export default function Hero() {
             aria-hidden="true"
           />
         </div>
-
         <div className="hero-shade" aria-hidden="true" />
       </div>
 
@@ -231,12 +121,7 @@ export default function Hero() {
           <Link to="/projects" className="ulink">
             Explore projects <span aria-hidden="true">→</span>
           </Link>
-
-          <a
-            href="#structure"
-            onClick={toStructure}
-            className="ulink"
-          >
+          <a href="#structure" onClick={toStructure} className="ulink">
             See how it&rsquo;s built <span aria-hidden="true">→</span>
           </a>
         </div>

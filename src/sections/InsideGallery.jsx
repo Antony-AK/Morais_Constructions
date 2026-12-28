@@ -1,7 +1,11 @@
-
 import { useLayoutEffect, useRef } from 'react';
 import { gsap } from '../lib/gsap';
 import { gridImages } from '../data/media';
+
+// Tune the feel here
+const SCROLL = '+=380%';  // was 520%. Lower = faster
+const SCRUB = 1;          // was 0.8. Higher = softer
+const HOLD = 0.4;         // pause on each card (was 1)
 
 const copy = [
   {
@@ -107,13 +111,8 @@ export default function InsideGallery() {
               });
             });
 
-            gsap.set(texts, {
-              autoAlpha: (i) => (i ? 0 : 1),
-            });
-
-            gsap.set(thumbs, {
-              autoAlpha: (i) => (i ? 0 : 1),
-            });
+            gsap.set(texts, { autoAlpha: (i) => (i ? 0 : 1) });
+            gsap.set(thumbs, { autoAlpha: (i) => (i ? 0 : 1) });
 
             return;
           }
@@ -127,19 +126,16 @@ export default function InsideGallery() {
           gsap.set(thumbs, { autoAlpha: 0 });
           gsap.set(nums, { autoAlpha: 0 });
           gsap.set(nums[0], { autoAlpha: 1 });
-
-          gsap.set(stage(), {
-            backgroundColor: bgs[0],
-          });
+          gsap.set(stage(), { backgroundColor: bgs[0] });
 
           const tl = gsap.timeline({
             defaults: { ease: 'none' },
             scrollTrigger: {
               trigger: el,
               start: 'top top',
-              end: '+=520%',
+              end: SCROLL,
               pin: true,
-              scrub: 0.8,
+              scrub: SCRUB,
               invalidateOnRefresh: true,
               anticipatePin: 1,
             },
@@ -149,99 +145,38 @@ export default function InsideGallery() {
             tl.fromTo(
               texts[i],
               { autoAlpha: 0, y: 40 },
-              {
-                autoAlpha: 1,
-                y: 0,
-                duration: 0.8,
-                ease: 'power2.out',
-              },
+              { autoAlpha: 1, y: 0, duration: 0.8, ease: 'sine.out' },
               at
             );
 
             tl.fromTo(
               thumbs[i],
               { autoAlpha: 0, y: 30, scale: 0.9 },
-              {
-                autoAlpha: 1,
-                y: 0,
-                scale: 1,
-                duration: 0.8,
-                ease: 'power2.out',
-              },
-              at === '>-0.7' ? '<0.15' : at
+              { autoAlpha: 1, y: 0, scale: 1, duration: 0.8, ease: 'sine.out' },
+              '<0.15'
             );
           };
 
           // Initial slide
-          tl.to({}, { duration: 0.5 });
-
-          tl.to(layers[0], {
-            ...toCard(stage),
-            duration: 1.6,
-            ease: 'power2.inOut',
-          });
-
+          tl.to({}, { duration: 0.2 });
+          tl.to(layers[0], { ...toCard(stage), duration: 1.6, ease: 'sine.inOut' });
           showText(0, '>-0.7');
-
-          tl.to({}, { duration: 1 });
+          tl.to({}, { duration: HOLD });
 
           // Remaining slides
           for (let i = 1; i < layers.length; i += 1) {
-            tl.to(
-              [texts[i - 1], thumbs[i - 1]],
-              {
-                autoAlpha: 0,
-                y: -30,
-                duration: 0.6,
-                ease: 'power2.in',
-              }
-            )
-              .to(
-                layers[i],
-                {
-                  yPercent: 0,
-                  duration: 1.4,
-                  ease: 'power3.inOut',
-                },
-                '>'
-              )
-              .to(
-                stage(),
-                {
-                  backgroundColor: bgs[i],
-                  duration: 1.4,
-                },
-                '<'
-              )
-              .to(
-                nums[i - 1],
-                {
-                  autoAlpha: 0,
-                  duration: 0.3,
-                },
-                '<'
-              )
-              .to(
-                nums[i],
-                {
-                  autoAlpha: 1,
-                  duration: 0.3,
-                },
-                '<0.8'
-              )
-              .to(
-                layers[i],
-                {
-                  ...toCard(stage),
-                  duration: 1.6,
-                  ease: 'power2.inOut',
-                },
-                '>0.3'
-              );
+            tl.to([texts[i - 1], thumbs[i - 1]], { autoAlpha: 0, y: -30, duration: 0.6, ease: 'sine.in' })
+              // start the next image while the old text is still fading
+              .to(layers[i], { yPercent: 0, duration: 1.4, ease: 'sine.inOut' }, '>-0.3')
+              .to(stage(), { backgroundColor: bgs[i], duration: 1.4 }, '<')
+              .to(nums[i - 1], { autoAlpha: 0, duration: 0.3 }, '<')
+              .to(nums[i], { autoAlpha: 1, duration: 0.3 }, '<0.8')
+              .to(layers[i], { ...toCard(stage), duration: 1.6, ease: 'sine.inOut' }, '>')
 
             showText(i, '>-0.7');
 
-            tl.to({}, { duration: 1 });
+            // no extra pause after the last card
+            tl.to({}, { duration: i === layers.length - 1 ? 0.2 : HOLD });
           }
 
           return () => tl.scrollTrigger?.kill();
@@ -290,18 +225,9 @@ export default function InsideGallery() {
             style={{ zIndex: 10 }}
           >
             <p className="eyebrow">{item.kicker}</p>
-
-            <h2 className="h-sm ig-h">
-              {item.title}
-            </h2>
-
-            <p className="small">
-              {item.text}
-            </p>
-
-            <p className="eyebrow ig-tags">
-              {item.tags}
-            </p>
+            <h2 className="h-sm ig-h">{item.title}</h2>
+            <p className="small">{item.text}</p>
+            <p className="eyebrow ig-tags">{item.tags}</p>
           </div>
         ))}
 
